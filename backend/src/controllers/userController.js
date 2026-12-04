@@ -467,7 +467,7 @@ const downloadUserTemplate = async (req, res) => {
       { text: 'Email', mandatory: true, width: 28 },
       { text: 'Mobile', mandatory: true, width: 16 },
       { text: 'Role', mandatory: true, width: 20 },
-      { text: 'Employee Code', mandatory: false, width: 18 },
+      { text: 'Employee Code', mandatory: true, width: 18 },
       { text: 'Region', mandatory: false, width: 20 },
       { text: 'Area', mandatory: false, width: 18 },
       { text: 'Department', mandatory: false, width: 18 },
@@ -683,7 +683,7 @@ const importUsers = async (req, res) => {
       const email = extractVal(values, colEmail).toLowerCase();
       const mobile = extractVal(values, colMobile);
       const roleStr = extractVal(values, colRole);
-      const employee_code = colMap.employee_code ? (extractVal(values, colEmpCode) || null) : null;
+      const employee_code = extractVal(values, colEmpCode) || null;
       const region = extractVal(values, colRegion) || null;
       const area = extractVal(values, colArea) || null;
       const department = extractVal(values, colDept) || null;
@@ -711,6 +711,12 @@ const importUsers = async (req, res) => {
 
       if (!mobile) {
         summary.errors.push({ row: rowNumber, error: 'Mobile number is required' });
+        summary.skipped++;
+        continue;
+      }
+
+      if (!employee_code) {
+        summary.errors.push({ row: rowNumber, error: 'Employee Code is required' });
         summary.skipped++;
         continue;
       }

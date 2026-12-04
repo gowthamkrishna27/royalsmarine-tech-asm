@@ -12,14 +12,8 @@ import {
   ArrowPathIcon,
   PencilSquareIcon,
   CheckCircleIcon,
-  CursorArrowRaysIcon,
   ArrowUturnLeftIcon,
 } from '@heroicons/react/24/outline';
-import {
-  MapPinIcon as MapPinSolidIcon,
-  PlayIcon as PlaySolidIcon,
-  CheckCircleIcon as CheckCircleSolidIcon,
-} from '@heroicons/react/24/solid';
 
 const getLeaflet = () => (typeof L !== 'undefined' ? L : (typeof window !== 'undefined' ? window.L : null));
 
@@ -106,7 +100,7 @@ export default function TankMapPickerModal({
   // Mode 1: Pin a Tank state
   const [pinCoords, setPinCoords] = useState(null);
   const [locating, setLocating] = useState(false);
-  const pinMarkerRef = useRef(null);
+  const [isMoving, setIsMoving] = useState(false);
 
   // Search state for pin mode
   const [searchQuery, setSearchQuery] = useState('');
@@ -273,53 +267,35 @@ export default function TankMapPickerModal({
     googleHybrid.addTo(map);
 
     const baseMaps = {
-      '🛰️ Google Hybrid HD': googleHybrid,
-      '🌍 Pure Satellite HD': googlePureSat,
-      '🌾 Esri Clarity HD': esriSat,
-      '🏙️ Google Streets': roadmapLayer,
+      'Hybrid': googleHybrid,
+      'Satellite': googlePureSat,
+      'Esri': esriSat,
+      'Streets': roadmapLayer,
     };
 
     leafletObj.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
 
-    // Initial Pin marker setup
-    const initialPinIcon = leafletObj.divIcon({
-      className: 'tank-pin-marker',
-      html: `
-        <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%, -100%);">
-          <div style="background:#ef4444;color:#fff;border-radius:50%;padding:6px;box-shadow:0 3px 8px rgba(0,0,0,0.4);border:2px solid #ffffff;">
-            <svg style="width:20px;height:20px;" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
-            </svg>
-          </div>
-          <div style="width:4px;height:4px;background:#000;border-radius:50%;opacity:0.3;margin-top:2px;"></div>
-        </div>
-      `,
-      iconSize: [32, 42],
-      iconAnchor: [16, 42],
+    // Sync fixed center pin coordinates as map moves
+    const syncCenter = () => {
+      if (activeModeRef.current === 'pin') {
+        const center = map.getCenter();
+        setPinCoords({ latitude: center.lat, longitude: center.lng });
+      }
+    };
+
+    map.on('movestart', () => {
+      if (activeModeRef.current === 'pin') setIsMoving(true);
+    });
+    map.on('move', syncCenter);
+    map.on('moveend', () => {
+      if (activeModeRef.current === 'pin') setIsMoving(false);
+      syncCenter();
     });
 
-    const pinMarker = leafletObj.marker([centerLat, centerLng], {
-      draggable: true,
-      icon: initialPinIcon,
-      zIndexOffset: 600,
-    });
-
-    pinMarker.on('dragend', (e) => {
-      const pos = e.target.getLatLng();
-      setPinCoords({ latitude: pos.lat, longitude: pos.lng });
-    });
-
-    pinMarker.addTo(map);
-    pinMarkerRef.current = pinMarker;
-
-    // Handle map click: In "pin" mode, clicking on the tank directly places the pin there!
+    // Clicking on the map smoothly centers that point under the fixed pin
     map.on('click', (e) => {
       if (activeModeRef.current === 'pin') {
-        const { lat, lng } = e.latlng;
-        setPinCoords({ latitude: lat, longitude: lng });
-        if (pinMarkerRef.current) {
-          pinMarkerRef.current.setLatLng([lat, lng]);
-        }
+        map.panTo(e.latlng, { animate: true });
       }
     });
 
@@ -347,13 +323,9 @@ export default function TankMapPickerModal({
     activeModeRef.current = activeMode;
     if (mapInstanceRef.current) {
       setTimeout(() => mapInstanceRef.current?.invalidateSize(), 60);
-
-      if (pinMarkerRef.current) {
-        if (activeMode === 'pin') {
-          pinMarkerRef.current.addTo(mapInstanceRef.current);
-        } else {
-          pinMarkerRef.current.remove();
-        }
+      if (activeMode === 'pin') {
+        const center = mapInstanceRef.current.getCenter();
+        setPinCoords({ latitude: center.lat, longitude: center.lng });
       }
     }
   }, [activeMode]);
@@ -457,9 +429,6 @@ export default function TankMapPickerModal({
       if (mapInstanceRef.current) {
         mapInstanceRef.current.flyTo([lat, lon], 17, { duration: 1.2 });
       }
-      if (pinMarkerRef.current) {
-        pinMarkerRef.current.setLatLng([lat, lon]);
-      }
       setShowDropdown(false);
       setSearchQuery(item.title);
     }
@@ -477,9 +446,6 @@ export default function TankMapPickerModal({
         if (!map) return;
         setPinCoords({ latitude, longitude });
         map.flyTo([latitude, longitude], 17, { duration: 1 });
-        if (pinMarkerRef.current) {
-          pinMarkerRef.current.setLatLng([latitude, longitude]);
-        }
       },
       () => setLocating(false),
       { enableHighAccuracy: true, timeout: 8000 }
@@ -840,128 +806,112 @@ export default function TankMapPickerModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={`${tankName} Location & Mapping`} size="lg">
-      <div className="space-y-3">
-        {/* Top Mode Segmented Switcher: Option 1. Pin a Tank | Option 2. Walk Around the Tank */}
-        <div className="flex bg-gray-100 p-1 rounded-xl">
+    <Modal open={open} onClose={onClose} title={tankName} size="lg">
+      <div className="space-y-2.5">
+        {/* Minimal Mode Switcher */}
+        <div className="flex bg-gray-100 p-0.5 rounded-lg text-xs font-medium">
           <button
             type="button"
             onClick={() => setActiveMode('pin')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`flex-1 py-1.5 px-3 rounded-md transition cursor-pointer ${
               activeMode === 'pin'
-                ? 'bg-white text-blue-600 shadow-sm'
-                : 'text-gray-600 hover:text-gray-900'
+                ? 'bg-white text-gray-900 shadow-2xs font-semibold'
+                : 'text-gray-500 hover:text-gray-900'
             }`}
           >
-            <MapPinSolidIcon className="w-4 h-4 text-red-500" />
-            <span>1. Pin a Tank</span>
+            Pin
           </button>
           <button
             type="button"
             onClick={() => setActiveMode('walk')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`flex-1 py-1.5 px-3 rounded-md transition cursor-pointer ${
               activeMode === 'walk'
-                ? 'bg-white text-emerald-600 shadow-sm'
-                : 'text-gray-600 hover:text-gray-900'
+                ? 'bg-white text-gray-900 shadow-2xs font-semibold'
+                : 'text-gray-500 hover:text-gray-900'
             }`}
           >
-            <PlaySolidIcon className="w-3.5 h-3.5 text-emerald-600" />
-            <span>2. Walk Around the Tank</span>
+            Walk Boundary
           </button>
         </div>
 
-        {/* ==================================================== */}
-        {/* OPTION 1: PIN A TANK TOOLBAR                         */}
-        {/* ==================================================== */}
+        {/* Pin Toolbar */}
         {activeMode === 'pin' && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              {/* Real-time search box */}
-              <div ref={searchContainerRef} className="relative flex-1">
-                <div className="relative flex items-center">
-                  <MagnifyingGlassIcon className="w-4 h-4 text-gray-400 absolute left-2.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    placeholder="Search village, town, or paste GPS coords..."
-                    value={searchQuery}
-                    onChange={(e) => handleSearchChange(e.target.value)}
-                    onFocus={() => {
-                      if (searchResults.length > 0) setShowDropdown(true);
-                    }}
-                    className="w-full pl-8 pr-7 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white"
-                  />
-                  {isSearching ? (
-                    <div className="absolute right-2.5">
-                      <Spinner size="xs" />
-                    </div>
-                  ) : searchQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSearchResults([]);
-                      }}
-                      className="absolute right-2 text-gray-400 hover:text-gray-600"
-                    >
-                      <XMarkIcon className="w-3.5 h-3.5" />
-                    </button>
-                  ) : null}
-                </div>
-
-                {showDropdown && searchResults.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-lg shadow-xl border border-gray-200 z-[1000] max-h-48 overflow-y-auto divide-y divide-gray-100">
-                    {searchResults.map((item, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => handleSelectLocation(item)}
-                        className="w-full px-3 py-2 text-left text-xs text-gray-700 hover:bg-blue-50 hover:text-blue-700 flex items-start gap-2 transition"
-                      >
-                        <MapPinIcon className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                        <div className="truncate flex-1">
-                          <span className="font-medium text-gray-900 block truncate">{item.title}</span>
-                          {item.subtitle && (
-                            <span className="text-[11px] text-gray-500 block truncate">
-                              {item.subtitle}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))}
+          <div className="flex items-center gap-2">
+            <div ref={searchContainerRef} className="relative flex-1">
+              <div className="relative flex items-center">
+                <MagnifyingGlassIcon className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Search place or coordinates..."
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  onFocus={() => {
+                    if (searchResults.length > 0) setShowDropdown(true);
+                  }}
+                  className="w-full h-8 pl-8 pr-7 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-gray-400 bg-white"
+                />
+                {isSearching ? (
+                  <div className="absolute right-2.5">
+                    <Spinner size="xs" />
                   </div>
-                )}
+                ) : searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchResults([]);
+                    }}
+                    className="absolute right-2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                  >
+                    <XMarkIcon className="w-3.5 h-3.5" />
+                  </button>
+                ) : null}
               </div>
 
-              {/* My Location button */}
-              <button
-                type="button"
-                onClick={handleLocateMe}
-                disabled={locating}
-                className="btn-secondary btn-sm py-1.5 px-2.5 text-xs flex items-center gap-1 font-medium shrink-0"
-                title="Locate my current position"
-              >
-                {locating ? <Spinner size="xs" /> : <MapPinIcon className="w-3.5 h-3.5 text-blue-600" />}
-                <span className="hidden sm:inline">My Location</span>
-              </button>
+              {showDropdown && searchResults.length > 0 && (
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-lg shadow-lg border border-gray-200 z-[1000] max-h-48 overflow-y-auto divide-y divide-gray-100">
+                  {searchResults.map((item, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleSelectLocation(item)}
+                      className="w-full px-3 py-2 text-left text-xs text-gray-700 hover:bg-gray-50 flex items-start gap-2 transition"
+                    >
+                      <MapPinIcon className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
+                      <div className="truncate flex-1">
+                        <span className="font-medium text-gray-900 block truncate">{item.title}</span>
+                        {item.subtitle && (
+                          <span className="text-[11px] text-gray-500 block truncate">
+                            {item.subtitle}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <div className="text-[11px] text-gray-500 flex items-center gap-1 bg-blue-50/70 border border-blue-100 px-2.5 py-1 rounded-md">
-              <CursorArrowRaysIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-              <span>Click or tap directly on the tank in the satellite map to position the pin.</span>
-            </div>
+            <button
+              type="button"
+              onClick={handleLocateMe}
+              disabled={locating}
+              className="btn-secondary h-8 !py-0 px-2.5 text-xs flex items-center gap-1.5 shrink-0"
+              title="Use my current GPS location"
+            >
+              {locating ? <Spinner size="xs" /> : <MapPinIcon className="w-3.5 h-3.5 text-gray-500" />}
+              <span className="hidden sm:inline">My Location</span>
+            </button>
           </div>
         )}
 
-        {/* ==================================================== */}
-        {/* OPTION 2: WALK AROUND THE TANK TOOLBAR & CONTROLS    */}
-        {/* ==================================================== */}
+        {/* Walk Toolbar */}
         {activeMode === 'walk' && (
           <div className="space-y-2">
-            {/* Status & Live Metrics Banner */}
-            <div className="bg-emerald-50/80 border border-emerald-200 p-2.5 rounded-xl flex items-center justify-between gap-3 text-xs flex-wrap">
+            <div className="bg-gray-50 border border-gray-200 px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-xs flex-wrap">
               <div className="flex items-center gap-2">
                 <span
-                  className={`w-2.5 h-2.5 rounded-full ${
+                  className={`w-2 h-2 rounded-full ${
                     walkState === 'recording'
                       ? 'bg-emerald-500 animate-pulse'
                       : walkState === 'finished'
@@ -971,96 +921,81 @@ export default function TankMapPickerModal({
                       : 'bg-gray-400'
                   }`}
                 />
-                <span className="font-bold text-gray-900 capitalize">
+                <span className="font-medium text-gray-800">
                   {walkState === 'recording'
-                    ? 'Walking & Tracking Route...'
+                    ? 'Recording...'
                     : walkState === 'finished'
                     ? 'Walk Completed'
                     : walkState === 'editing'
-                    ? 'Editing Boundary Handles'
-                    : 'Ready to Walk'}
+                    ? 'Editing Boundary'
+                    : 'Ready'}
                 </span>
                 {walkState === 'recording' && (
-                  <span className="bg-emerald-200/70 text-emerald-800 font-mono font-bold px-2 py-0.5 rounded text-[11px]">
-                    ⏱️ {formatTimer(walkSeconds)}
+                  <span className="font-mono text-gray-600 font-semibold">
+                    {formatTimer(walkSeconds)}
                   </span>
                 )}
               </div>
 
-              {/* Metrics */}
-              <div className="flex items-center gap-3 text-gray-700 font-medium">
-                <span>
-                  Points: <strong>{pathPoints.length}</strong>
-                </span>
-                {totalDistanceMeters > 0 && (
-                  <span>
-                    Dist: <strong>{Math.round(totalDistanceMeters)} m</strong>
-                  </span>
-                )}
+              <div className="flex items-center gap-3 text-gray-600 font-mono text-[11px]">
+                <span>{pathPoints.length} pts</span>
+                {totalDistanceMeters > 0 && <span>{Math.round(totalDistanceMeters)} m</span>}
                 {areaStats.acres > 0 && (
-                  <span className="text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded">
-                    {areaStats.acres.toFixed(2)} Ac (~{Math.round(areaStats.cents)} Cts)
+                  <span className="text-gray-900 font-semibold">
+                    {areaStats.acres.toFixed(2)} ac
                   </span>
                 )}
               </div>
             </div>
 
-            {/* GPS Error Message if any */}
             {gpsError && (
-              <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-1.5">
-                <XMarkIcon className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <span>{gpsError}</span>
-                </div>
+              <div className="px-2.5 py-1.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {gpsError}
               </div>
             )}
 
-            {/* Three Main Options: Start, Finish, Restart / Edit */}
             <div className="flex items-center gap-2 flex-wrap">
-              {/* Option A: START */}
               {walkState === 'idle' && (
                 <button
                   type="button"
                   onClick={handleStartWalk}
-                  className="btn-success btn-sm py-2 px-4 text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                  className="btn-primary h-8 !py-0 px-3 text-xs flex items-center gap-1.5"
                 >
-                  <PlayIcon className="w-4 h-4" />
+                  <PlayIcon className="w-3.5 h-3.5" />
                   <span>Start Walk</span>
                 </button>
               )}
 
-              {/* Option B: FINISH */}
               {walkState === 'recording' && (
                 <button
                   type="button"
                   onClick={handleFinishWalk}
-                  className="btn-primary btn-sm py-2 px-4 text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                  className="btn-primary h-8 !py-0 px-3 text-xs flex items-center gap-1.5"
                 >
-                  <FlagIcon className="w-4 h-4 text-yellow-300" />
+                  <FlagIcon className="w-3.5 h-3.5" />
                   <span>Finish Walk</span>
                 </button>
               )}
 
-              {/* Option C: RESTART OR EDIT (available when finished or editing) */}
               {(walkState === 'finished' || walkState === 'editing') && (
                 <>
                   {walkState === 'finished' ? (
                     <button
                       type="button"
                       onClick={handleStartEdit}
-                      className="btn-secondary btn-sm py-2 px-3 text-xs font-semibold flex items-center gap-1.5 border-gray-300 hover:border-gray-400"
+                      className="btn-secondary h-8 !py-0 px-3 text-xs flex items-center gap-1.5"
                     >
-                      <PencilSquareIcon className="w-4 h-4 text-amber-600" />
-                      <span>Edit Boundary</span>
+                      <PencilSquareIcon className="w-3.5 h-3.5" />
+                      <span>Edit</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleDoneEditing}
-                      className="btn-primary btn-sm py-2 px-3 text-xs font-semibold flex items-center gap-1.5"
+                      className="btn-primary h-8 !py-0 px-3 text-xs flex items-center gap-1.5"
                     >
-                      <CheckCircleIcon className="w-4 h-4" />
-                      <span>Done Editing</span>
+                      <CheckCircleIcon className="w-3.5 h-3.5" />
+                      <span>Done</span>
                     </button>
                   )}
 
@@ -1069,16 +1004,16 @@ export default function TankMapPickerModal({
                       <button
                         type="button"
                         onClick={handleResumeWalk}
-                        className="btn-secondary btn-sm py-2 px-3 text-xs font-medium flex items-center gap-1"
+                        className="btn-secondary h-8 !py-0 px-3 text-xs flex items-center gap-1"
                       >
-                        <PlayIcon className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Resume Walk</span>
+                        <PlayIcon className="w-3.5 h-3.5" />
+                        <span>Resume</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleUndoPoint}
                         disabled={pathPoints.length <= 3}
-                        className="btn-secondary btn-sm py-2 px-2.5 text-xs disabled:opacity-40"
+                        className="btn-secondary h-8 !py-0 px-2.5 text-xs disabled:opacity-40"
                         title="Undo last point"
                       >
                         <ArrowUturnLeftIcon className="w-3.5 h-3.5" />
@@ -1088,12 +1023,11 @@ export default function TankMapPickerModal({
                 </>
               )}
 
-              {/* RESTART BUTTON */}
               {walkState !== 'idle' && (
                 <button
                   type="button"
                   onClick={handleRestartWalk}
-                  className="btn-secondary btn-sm py-2 px-3 text-xs font-medium text-gray-700 hover:text-red-700 hover:bg-red-50 flex items-center gap-1 ml-auto"
+                  className="btn-secondary h-8 !py-0 px-2.5 text-xs text-gray-600 hover:text-red-600 flex items-center gap-1 ml-auto"
                 >
                   <ArrowPathIcon className="w-3.5 h-3.5" />
                   <span>Restart</span>
@@ -1103,11 +1037,9 @@ export default function TankMapPickerModal({
           </div>
         )}
 
-        {/* ==================================================== */}
-        {/* LEAFLET MAP CANVAS                                   */}
-        {/* ==================================================== */}
+        {/* Map Canvas */}
         <div
-          className="relative rounded-xl overflow-hidden border border-gray-200 bg-gray-900 shadow-inner"
+          className="relative rounded-xl overflow-hidden border border-gray-200"
           style={{ height: '320px', width: '100%', minHeight: '320px' }}
         >
           <div
@@ -1115,61 +1047,77 @@ export default function TankMapPickerModal({
             style={{ height: '100%', width: '100%', minHeight: '320px' }}
             className="z-0"
           />
+
+          {/* Fixed Center Google Maps Pin Overlay */}
+          {activeMode === 'pin' && (
+            <div className="pointer-events-none absolute inset-0 z-[450]">
+              <div
+                className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-1 rounded-full bg-black/40 transition-all duration-150 ${
+                  isMoving ? 'scale-75 opacity-25' : 'scale-100 opacity-50'
+                }`}
+              />
+              <svg
+                viewBox="0 0 24 34"
+                className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-full w-8 h-11 drop-shadow-md transition-transform duration-150 ${
+                  isMoving ? '-translate-y-[calc(100%+6px)] scale-105' : ''
+                }`}
+                aria-hidden="true"
+              >
+                <path
+                  d="M12 0C5.373 0 0 5.373 0 12c0 8.5 12 22 12 22s12-13.5 12-22C24 5.373 18.627 0 12 0z"
+                  fill="#EA4335"
+                  stroke="#FFFFFF"
+                  strokeWidth="1.5"
+                />
+                <circle cx="12" cy="11.5" r="4.2" fill="#8B1A10" />
+              </svg>
+            </div>
+          )}
         </div>
 
-        {/* ==================================================== */}
-        {/* BOTTOM ACTION BAR                                    */}
-        {/* ==================================================== */}
+        {/* Bottom Action Bar */}
         <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
-          {/* Coordinates / Acreage readout */}
-          <div className="text-xs text-gray-700 font-mono font-medium bg-gray-50 border border-gray-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
+          <div className="text-xs font-mono text-gray-500">
             {activeMode === 'pin' ? (
               pinCoords ? (
                 <span>
-                  📍 {Number(pinCoords.latitude).toFixed(5)}, {Number(pinCoords.longitude).toFixed(5)}
+                  {Number(pinCoords.latitude).toFixed(5)}, {Number(pinCoords.longitude).toFixed(5)}
                 </span>
               ) : (
-                <span className="text-gray-400">Click on map to pin tank</span>
+                <span className="text-gray-400 font-sans">Tap map to set pin</span>
               )
             ) : centroidCoords ? (
               <span>
-                📍 Centroid: {Number(centroidCoords.lat).toFixed(5)},{' '}
-                {Number(centroidCoords.lng).toFixed(5)}
-                {areaStats.acres > 0 && ` (${areaStats.acres.toFixed(2)} Ac)`}
+                {Number(centroidCoords.lat).toFixed(5)}, {Number(centroidCoords.lng).toFixed(5)}
+                {areaStats.acres > 0 && ` (${areaStats.acres.toFixed(2)} ac)`}
               </span>
             ) : (
-              <span className="text-gray-400">Walk boundary to map tank</span>
+              <span className="text-gray-400 font-sans">Walk boundary to map tank</span>
             )}
           </div>
 
           <div className="flex items-center gap-2 ml-auto">
-            <button type="button" onClick={onClose} className="btn-secondary btn-sm px-4 py-1.5">
+            <button type="button" onClick={onClose} className="btn-secondary btn-sm">
               Cancel
             </button>
 
-            {/* In Pin Mode: Save Pin button */}
-            {activeMode === 'pin' && (
+            {activeMode === 'pin' ? (
               <button
                 type="button"
                 onClick={handleSavePin}
                 disabled={!pinCoords}
-                className="btn-primary btn-sm px-4 py-1.5 shadow-xs flex items-center gap-1 font-semibold"
+                className="btn-primary btn-sm"
               >
-                <CheckCircleIcon className="w-4 h-4" />
-                <span>Save Pin</span>
+                Save Pin
               </button>
-            )}
-
-            {/* In Walk Mode: Add Tank on Map button after finish */}
-            {activeMode === 'walk' && (
+            ) : (
               <button
                 type="button"
                 onClick={handleAddTankOnMap}
                 disabled={walkState !== 'finished' || pathPoints.length < 3}
-                className="btn-success btn-sm px-4 py-1.5 shadow-xs flex items-center gap-1.5 font-bold disabled:opacity-50"
+                className="btn-primary btn-sm disabled:opacity-50"
               >
-                <CheckCircleSolidIcon className="w-4 h-4" />
-                <span>Add Tank on Map</span>
+                Save Area
               </button>
             )}
           </div>

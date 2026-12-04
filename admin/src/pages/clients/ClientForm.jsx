@@ -9,8 +9,7 @@ import toast from 'react-hot-toast';
 import Spinner from '../../components/common/Spinner';
 import Modal from '../../components/common/Modal';
 import TankMapPickerModal from '../../components/common/TankMapPickerModal';
-import { MapPinIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
-import { MapPinIcon as MapPinSolidIcon, PlayIcon as PlaySolidIcon } from '@heroicons/react/24/solid';
+import { MapPinIcon, PlayIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 
 export default function ClientForm() {
   const { id } = useParams();
@@ -595,11 +594,11 @@ export default function ClientForm() {
                     <button
                       type="button"
                       onClick={() => setMappingChoiceTarget({ type: 'tank', index: idx })}
-                      className="btn-secondary btn-sm py-1.5 px-3 text-xs flex items-center gap-1.5 hover:border-blue-500 hover:text-blue-700 transition shadow-xs"
-                      title="Choose mapping method: Pin on Map or Walk around the tank"
+                      className="btn-secondary btn-sm py-1.5 px-3 text-xs flex items-center gap-1.5"
+                      title="Pin or walk tank boundary on map"
                     >
-                      <MapPinIcon className="w-3.5 h-3.5 text-blue-600" />
-                      <span className="font-semibold">{tank.latitude ? 'Location Set ✓' : 'Pin on Map'}</span>
+                      <MapPinIcon className="w-3.5 h-3.5 text-gray-500" />
+                      <span>{tank.latitude ? 'Location Set ✓' : 'Pin on Map'}</span>
                     </button>
 
                     <div className="flex items-center gap-2">
@@ -645,92 +644,46 @@ export default function ClientForm() {
         </div>
       </form>
 
-      {/* Choice Modal: 1. Pin a tank | 2. Walk around the tank */}
+      {/* Minimal Mapping Choice Modal */}
       {mappingChoiceTarget && (
         <Modal
           open={Boolean(mappingChoiceTarget)}
           onClose={() => setMappingChoiceTarget(null)}
-          title={`Map Location: ${
-            tanks[mappingChoiceTarget.index]?.tank_number || `Tank ${mappingChoiceTarget.index + 1}`
-          }`}
+          title={tanks[mappingChoiceTarget.index]?.tank_number || `Tank ${mappingChoiceTarget.index + 1}`}
           size="sm"
         >
-          <div className="space-y-3 py-1">
-            <p className="text-xs text-gray-600">
-              Choose how you want to set the location for{' '}
-              <strong className="text-gray-900">
-                {tanks[mappingChoiceTarget.index]?.tank_number || `Tank ${mappingChoiceTarget.index + 1}`}
-              </strong>
-              :
-            </p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                const target = mappingChoiceTarget;
+                setMappingChoiceTarget(null);
+                setMapTarget({ ...target, mode: 'pin' });
+              }}
+              className="p-3 rounded-xl border border-gray-200 hover:border-gray-400 hover:bg-gray-50 transition text-left space-y-1 cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                <MapPinIcon className="w-4 h-4 text-gray-500 shrink-0" />
+                <span>Pin Tank</span>
+              </div>
+              <p className="text-[11px] text-gray-500">Tap on map</p>
+            </button>
 
-            <div className="grid grid-cols-1 gap-2.5">
-              {/* Option 1: Pin a Tank */}
-              <button
-                type="button"
-                onClick={() => {
-                  const target = mappingChoiceTarget;
-                  setMappingChoiceTarget(null);
-                  setMapTarget({ ...target, mode: 'pin' });
-                }}
-                className="w-full p-3.5 rounded-xl border border-gray-200 hover:border-blue-500 hover:bg-blue-50/50 transition text-left flex items-start gap-3 group focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-xs"
-              >
-                <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                  <MapPinSolidIcon className="w-5 h-5 text-red-600" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-gray-900 group-hover:text-blue-700">
-                      1. Pin a Tank
-                    </h4>
-                    <span className="text-[10px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded-full">
-                      Satellite Tap
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Click anywhere directly on the satellite map to pinpoint the tank location.
-                  </p>
-                </div>
-              </button>
-
-              {/* Option 2: Walk around the tank */}
-              <button
-                type="button"
-                onClick={() => {
-                  const target = mappingChoiceTarget;
-                  setMappingChoiceTarget(null);
-                  setMapTarget({ ...target, mode: 'walk' });
-                }}
-                className="w-full p-3.5 rounded-xl border border-gray-200 hover:border-emerald-500 hover:bg-emerald-50/50 transition text-left flex items-start gap-3 group focus:outline-none focus:ring-2 focus:ring-emerald-500/20 shadow-xs"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
-                  <PlaySolidIcon className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-gray-900 group-hover:text-emerald-700">
-                      2. Walk around the tank
-                    </h4>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">
-                      Live GPS Walk
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    Walk around the tank perimeter with Start, Finish, Restart / Edit to track the route and auto-calculate acreage.
-                  </p>
-                </div>
-              </button>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setMappingChoiceTarget(null)}
-                className="btn-secondary btn-sm px-4 py-1.5"
-              >
-                Cancel
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = mappingChoiceTarget;
+                setMappingChoiceTarget(null);
+                setMapTarget({ ...target, mode: 'walk' });
+              }}
+              className="p-3 rounded-xl border border-gray-200 hover:border-gray-400 hover:bg-gray-50 transition text-left space-y-1 cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                <PlayIcon className="w-4 h-4 text-gray-500 shrink-0" />
+                <span>Walk Area</span>
+              </div>
+              <p className="text-[11px] text-gray-500">Track via GPS</p>
+            </button>
           </div>
         </Modal>
       )}

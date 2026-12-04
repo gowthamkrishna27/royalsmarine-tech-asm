@@ -489,7 +489,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         { text: 'Email', mandatory: true, width: 28 },
         { text: 'Mobile', mandatory: true, width: 16 },
         { text: 'Role', mandatory: true, width: 20 },
-        { text: 'Employee Code', mandatory: false, width: 18 },
+        { text: 'Employee Code', mandatory: true, width: 18 },
         { text: 'Region', mandatory: false, width: 20 },
         { text: 'Area', mandatory: false, width: 18 },
         { text: 'Department', mandatory: false, width: 18 },
@@ -699,7 +699,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         const email = String(row[colEmail] || '').trim().toLowerCase();
         const mobile = String(row[colMobile] || '').trim();
         const roleStr = String(row[colRole] || '').trim();
-        const employeeCode = colMap.employee_code !== undefined ? (String(row[colEmpCode] || '').trim() || null) : null;
+        const employeeCode = String(row[colEmpCode] || '').trim() || null;
         const region = String(row[colRegion] || '').trim() || null;
         const area = String(row[colArea] || '').trim() || null;
         const department = String(row[colDept] || '').trim() || null;
@@ -726,6 +726,12 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
 
         if (!mobile) {
           summary.errors.push({ row: i + 1, error: 'Mobile number is required' });
+          summary.skipped++;
+          continue;
+        }
+
+        if (!employeeCode) {
+          summary.errors.push({ row: i + 1, error: 'Employee Code is required' });
           summary.skipped++;
           continue;
         }
