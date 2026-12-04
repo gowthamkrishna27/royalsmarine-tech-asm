@@ -615,11 +615,16 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         const res = await userApi.import(fd);
         const data = res.data?.data || {};
         setResult(data);
-        if (data.imported > 0) {
-          toast.success(`Successfully imported ${data.imported} users`);
+        const imported = data.imported || 0;
+        const updated = data.updated || 0;
+        if (imported > 0 || updated > 0) {
+          const parts = [];
+          if (imported > 0) parts.push(`${imported} added`);
+          if (updated > 0) parts.push(`${updated} updated`);
+          toast.success(`Users processed: ${parts.join(', ')}`);
           onImportSuccess?.();
         } else {
-          toast.error('No new users were imported');
+          toast.error('No users were added or updated');
         }
         return;
       } catch (serverErr) {
@@ -657,17 +662,18 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         else if (clean.includes('pass')) colMap.password = idx;
       });
 
-      const colFullName = colMap.full_name ?? 0;
-      const colEmail = colMap.email ?? 1;
-      const colMobile = colMap.mobile ?? 2;
-      const colRole = colMap.role ?? 3;
-      const colEmpCode = colMap.employee_code ?? 4;
-      const colRegion = colMap.region ?? (colMap.employee_code !== undefined ? 5 : 4);
-      const colArea = colMap.area ?? (colMap.employee_code !== undefined ? 6 : 5);
-      const colDept = colMap.department ?? (colMap.employee_code !== undefined ? 7 : 6);
-      const colManager = colMap.manager_email ?? (colMap.employee_code !== undefined ? 8 : 7);
-      const colJoining = colMap.joining_date ?? (colMap.employee_code !== undefined ? 9 : 8);
-      const colPassword = colMap.password ?? 10;
+      const hasMappedHeaders = Object.keys(colMap).length > 0;
+      const colFullName = hasMappedHeaders ? colMap.full_name : 0;
+      const colEmail = hasMappedHeaders ? colMap.email : 1;
+      const colMobile = hasMappedHeaders ? colMap.mobile : 2;
+      const colRole = hasMappedHeaders ? colMap.role : 3;
+      const colEmpCode = hasMappedHeaders ? colMap.employee_code : 4;
+      const colRegion = hasMappedHeaders ? colMap.region : 5;
+      const colArea = hasMappedHeaders ? colMap.area : 6;
+      const colDept = hasMappedHeaders ? colMap.department : 7;
+      const colManager = hasMappedHeaders ? colMap.manager_email : 8;
+      const colJoining = hasMappedHeaders ? colMap.joining_date : 9;
+      const colPassword = hasMappedHeaders ? colMap.password : 10;
 
       const salesManagerRole = roles?.find(r => r.name === 'sales_manager');
       const salesExecutiveRole = roles?.find(r => r.name === 'sales_executive');
@@ -681,12 +687,22 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         return matched ? matched.id : salesExecutiveRole?.id;
       };
 
+      const existingRes = await userApi.list({ limit: 1000 }).catch(() => null);
+      const existingUsersList = existingRes?.data?.data || [];
+      const emailToUser = new Map();
+      const empCodeToUser = new Map();
+      existingUsersList.forEach(u => {
+        if (u.email) emailToUser.set(u.email.toLowerCase().trim(), u);
+        if (u.employee_code) empCodeToUser.set(u.employee_code.toLowerCase().trim(), u);
+      });
+
       const asmEmailToId = new Map();
       asms?.forEach(a => {
         if (a.email) asmEmailToId.set(a.email.toLowerCase().trim(), a.id);
       });
 
-      const summary = { total: rawRows.length - 1, imported: 0, skipped: 0, errors: [] };
+      const summary = { total: rawRows.length - 1, imported: 0, updated: 0, skipped: 0, errors: [] };
+      const cellStr = (row, idx) => (idx !== undefined && row[idx] !== undefined && row[idx] !== null ? String(row[idx]).trim() : '');
 
       for (let i = 1; i < rawRows.length; i++) {
         const row = rawRows[i];
@@ -695,20 +711,50 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
           continue;
         }
 
-        const fullName = String(row[colFullName] || '').trim();
-        const email = String(row[colEmail] || '').trim().toLowerCase();
-        const mobile = String(row[colMobile] || '').trim();
-        const roleStr = String(row[colRole] || '').trim();
-        const employeeCode = String(row[colEmpCode] || '').trim() || null;
-        const region = String(row[colRegion] || '').trim() || null;
-        const area = String(row[colArea] || '').trim() || null;
-        const department = String(row[colDept] || '').trim() || null;
-        const managerEmail = String(row[colManager] || '').trim().toLowerCase();
-        let joiningDate = String(row[colJoining] || '').trim() || null;
-        const password = String(row[colPassword] || '').trim() || 'Welcome@123';
+        const fullName = cellStr(row, colFullName);
+        const email = cellStr(row, colEmail).toLowerCase();
+        const mobile = cellStr(row, colMobile);
+        const roleStr = cellStr(row, colRole);
+        const employeeCode = cellStr(row, colEmpCode) || null;
+        const region = cellStr(row, colRegion) || null;
+        const area = cellStr(row, colArea) || null;
+        const department = cellStr(row, colDept) || null;
+        const managerEmail = cellStr(row, colManager).toLowerCase();
+        let joiningDate = cellStr(row, colJoining) || null;
+        const password = cellStr(row, colPassword) || 'Welcome@123';
 
-        if (!fullName && !email && !mobile) {
+        if (!fullName && !email && !mobile && !employeeCode) {
           summary.total--;
+          continue;
+        }
+
+        if (joiningDate) {
+          const d = new Date(joiningDate);
+          if (!isNaN(d.getTime())) joiningDate = d.toISOString().split('T')[0];
+          else joiningDate = null;
+        }
+
+        const existingUser = (employeeCode && empCodeToUser.get(employeeCode.toLowerCase())) || (email && emailToUser.get(email));
+
+        if (existingUser) {
+          try {
+            await userApi.update(existingUser.id, {
+              full_name: fullName || existingUser.full_name,
+              employee_code: employeeCode || existingUser.employee_code,
+              mobile: mobile || existingUser.mobile,
+              role_id: roleStr ? resolveRoleId(roleStr) : existingUser.role_id,
+              region: region ?? existingUser.region,
+              area: area ?? existingUser.area,
+              department: department ?? existingUser.department,
+              manager_id: (managerEmail && asmEmailToId.get(managerEmail)) ?? existingUser.manager_id,
+              joining_date: joiningDate ?? existingUser.joining_date,
+              status: existingUser.status || 'active',
+            });
+            summary.updated++;
+          } catch (err) {
+            summary.errors.push({ row: i + 1, error: err.response?.data?.message || err.message });
+            summary.skipped++;
+          }
           continue;
         }
 
@@ -742,12 +788,6 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
           managerId = asmEmailToId.get(managerEmail);
         }
 
-        if (joiningDate) {
-          const d = new Date(joiningDate);
-          if (!isNaN(d.getTime())) joiningDate = d.toISOString().split('T')[0];
-          else joiningDate = null;
-        }
-
         try {
           const res = await userApi.create({
             full_name: fullName,
@@ -774,11 +814,14 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
       }
 
       setResult(summary);
-      if (summary.imported > 0) {
-        toast.success(`Successfully imported ${summary.imported} users`);
+      if (summary.imported > 0 || summary.updated > 0) {
+        const parts = [];
+        if (summary.imported > 0) parts.push(`${summary.imported} added`);
+        if (summary.updated > 0) parts.push(`${summary.updated} updated`);
+        toast.success(`Users processed: ${parts.join(', ')}`);
         onImportSuccess?.();
       } else {
-        toast.error('No new users were imported');
+        toast.error('No users were added or updated');
       }
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Failed to import users');
@@ -889,27 +932,41 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
                 <CheckCircleIcon className="w-6 h-6" />
               </div>
               <p className="text-base font-bold text-emerald-900">
-                {result.imported} {result.imported === 1 ? 'User' : 'Users'} Added Successfully
+                {result.imported > 0 && (result.updated || 0) > 0
+                  ? `${result.imported} Added, ${result.updated} Updated`
+                  : (result.updated || 0) > 0
+                  ? `${result.updated} ${result.updated === 1 ? 'User' : 'Users'} Updated Successfully`
+                  : `${result.imported || 0} ${(result.imported || 0) === 1 ? 'User' : 'Users'} Added Successfully`}
               </p>
-              <p className="text-xs text-emerald-700">
-                Default password: <span className="font-mono font-semibold bg-white border border-emerald-200 px-1.5 py-0.5 rounded text-emerald-900">Welcome@123</span>
-              </p>
-              <p className="text-[11px] text-emerald-600">
-                Users can log in with their email and change their password anytime in Settings.
-              </p>
+              {result.imported > 0 && (
+                <>
+                  <p className="text-xs text-emerald-700">
+                    Default password: <span className="font-mono font-semibold bg-white border border-emerald-200 px-1.5 py-0.5 rounded text-emerald-900">Welcome@123</span>
+                  </p>
+                  <p className="text-[11px] text-emerald-600">
+                    Users can log in with their email and change their password anytime in Settings.
+                  </p>
+                </>
+              )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 text-center">
+            <div className={`grid gap-2.5 text-center ${(result.updated || 0) > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
               <div className="bg-blue-50 border border-blue-100 rounded-lg p-2.5">
                 <p className="text-xl font-bold text-blue-700">{result.total}</p>
                 <p className="text-[11px] text-blue-600">Total Rows</p>
               </div>
               <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-2.5">
-                <p className="text-xl font-bold text-emerald-700">{result.imported}</p>
-                <p className="text-[11px] text-emerald-600">Imported</p>
+                <p className="text-xl font-bold text-emerald-700">{result.imported || 0}</p>
+                <p className="text-[11px] text-emerald-600">Added</p>
               </div>
+              {(result.updated || 0) > 0 && (
+                <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-2.5">
+                  <p className="text-xl font-bold text-indigo-700">{result.updated}</p>
+                  <p className="text-[11px] text-indigo-600">Updated</p>
+                </div>
+              )}
               <div className="bg-amber-50 border border-amber-100 rounded-lg p-2.5">
-                <p className="text-xl font-bold text-amber-700">{result.skipped}</p>
+                <p className="text-xl font-bold text-amber-700">{result.skipped || 0}</p>
                 <p className="text-[11px] text-amber-600">Skipped</p>
               </div>
             </div>

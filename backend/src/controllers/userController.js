@@ -544,7 +544,7 @@ const downloadUserTemplate = async (req, res) => {
 const importUsers = async (req, res) => {
   if (!req.file) return sendError(res, 'No file uploaded', 400);
 
-  const summary = { total: 0, imported: 0, skipped: 0, errors: [] };
+  const summary = { total: 0, imported: 0, updated: 0, skipped: 0, errors: [] };
 
   try {
     const wb = new ExcelJS.Workbook();
@@ -599,17 +599,18 @@ const importUsers = async (req, res) => {
       else if (clean.includes('pass')) colMap.password = colNumber;
     });
 
-    const colFullName = colMap.full_name || 1;
-    const colEmail = colMap.email || 2;
-    const colMobile = colMap.mobile || 3;
-    const colRole = colMap.role || 4;
-    const colEmpCode = colMap.employee_code || 5;
-    const colRegion = colMap.region || (colMap.employee_code ? 6 : 5);
-    const colArea = colMap.area || (colMap.employee_code ? 7 : 6);
-    const colDept = colMap.department || (colMap.employee_code ? 8 : 7);
-    const colManager = colMap.manager_email || (colMap.employee_code ? 9 : 8);
-    const colJoining = colMap.joining_date || (colMap.employee_code ? 10 : 9);
-    const colPassword = colMap.password || 11;
+    const hasMappedHeaders = Object.keys(colMap).length > 0;
+    const colFullName = hasMappedHeaders ? colMap.full_name : 1;
+    const colEmail = hasMappedHeaders ? colMap.email : 2;
+    const colMobile = hasMappedHeaders ? colMap.mobile : 3;
+    const colRole = hasMappedHeaders ? colMap.role : 4;
+    const colEmpCode = hasMappedHeaders ? colMap.employee_code : 5;
+    const colRegion = hasMappedHeaders ? colMap.region : 6;
+    const colArea = hasMappedHeaders ? colMap.area : 7;
+    const colDept = hasMappedHeaders ? colMap.department : 8;
+    const colManager = hasMappedHeaders ? colMap.manager_email : 9;
+    const colJoining = hasMappedHeaders ? colMap.joining_date : 10;
+    const colPassword = hasMappedHeaders ? colMap.password : 11;
 
     const extractVal = (rowValues, colIndex) => {
       if (!colIndex || !rowValues || rowValues[colIndex] === undefined || rowValues[colIndex] === null) return '';
@@ -657,13 +658,15 @@ const importUsers = async (req, res) => {
     };
 
     await ensureUserEmployeeCodeCol();
-    // Pre-cache existing users by email and employee_code
-    const [existingUsers] = await sequelize.query('SELECT id, email, employee_code FROM users WHERE deleted_at IS NULL');
-    const emailToId = new Map();
-    const usedEmpCodes = new Set();
+    // Pre-cache existing users by email and employee_code so re-uploads can update fields like mobile
+    const [existingUsers] = await sequelize.query(
+      'SELECT id, full_name, email, mobile, employee_code, role_id, manager_id, department, region, area, joining_date FROM users WHERE deleted_at IS NULL'
+    );
+    const emailToUser = new Map();
+    const empCodeToUser = new Map();
     existingUsers.forEach(u => {
-      if (u.email) emailToId.set(u.email.toLowerCase().trim(), u.id);
-      if (u.employee_code) usedEmpCodes.add(u.employee_code.toLowerCase().trim());
+      if (u.email) emailToUser.set(u.email.toLowerCase().trim(), u);
+      if (u.employee_code) empCodeToUser.set(u.employee_code.toLowerCase().trim(), u);
     });
 
     // Default password hash cached to avoid repeated bcrypt work
@@ -692,11 +695,125 @@ const importUsers = async (req, res) => {
       const rawPassword = extractVal(values, colPassword);
 
       // Skip empty trailing rows
-      if (!full_name && !email && !mobile) {
+      if (!full_name && !email && !mobile && !employee_code) {
         summary.total--;
         continue;
       }
 
+      if (joining_date) {
+        const d = new Date(joining_date);
+        if (!isNaN(d.getTime())) {
+          joining_date = d.toISOString().split('T')[0];
+        } else {
+          joining_date = null;
+        }
+      }
+
+      const userByEmail = email ? emailToUser.get(email) : null;
+      const userByEmpCode = employee_code ? empCodeToUser.get(employee_code.toLowerCase()) : null;
+
+      if (userByEmail && userByEmpCode && userByEmail.id !== userByEmpCode.id) {
+        summary.errors.push({
+          row: rowNumber,
+          error: `Email "${email}" and Employee Code "${employee_code}" belong to different users`,
+        });
+        summary.skipped++;
+        continue;
+      }
+
+      const existingUser = userByEmpCode || userByEmail;
+
+      // Update existing user (e.g. changing only mobile number after initial seed)
+      if (existingUser) {
+        if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+          summary.errors.push({ row: rowNumber, error: `Invalid email: "${email}"` });
+          summary.skipped++;
+          continue;
+        }
+
+        const otherWithEmail = email ? emailToUser.get(email) : null;
+        if (otherWithEmail && otherWithEmail.id !== existingUser.id) {
+          summary.errors.push({ row: rowNumber, error: `Email "${email}" belongs to another user` });
+          summary.skipped++;
+          continue;
+        }
+
+        const otherWithCode = employee_code ? empCodeToUser.get(employee_code.toLowerCase()) : null;
+        if (otherWithCode && otherWithCode.id !== existingUser.id) {
+          summary.errors.push({ row: rowNumber, error: `Employee Code "${employee_code}" belongs to another user` });
+          summary.skipped++;
+          continue;
+        }
+
+        const resolvedRoleId = roleStr ? resolveRoleId(roleStr) : existingUser.role_id;
+        if (roleStr && !resolvedRoleId) {
+          summary.errors.push({ row: rowNumber, error: `Invalid role "${roleStr}". Allowed: ASM, Technical Executive, Admin, etc.` });
+          summary.skipped++;
+          continue;
+        }
+
+        const updatedManagerId = manager_email
+          ? (emailToUser.get(manager_email)?.id ?? existingUser.manager_id)
+          : existingUser.manager_id;
+
+        const nextFullName = full_name || existingUser.full_name;
+        const nextEmail = email || existingUser.email;
+        const nextMobile = mobile || existingUser.mobile;
+        const nextEmpCode = employee_code || existingUser.employee_code;
+        const nextDepartment = department ?? existingUser.department;
+        const nextRegion = region ?? existingUser.region;
+        const nextArea = area ?? existingUser.area;
+        const nextJoiningDate = joining_date ?? existingUser.joining_date;
+
+        try {
+          await sequelize.query(
+            `UPDATE users
+             SET full_name = ?, employee_code = ?, email = ?, mobile = ?, role_id = ?, manager_id = ?,
+                 department = ?, region = ?, area = ?, joining_date = ?, updated_at = NOW()
+             WHERE id = ?`,
+            {
+              replacements: [
+                nextFullName,
+                nextEmpCode,
+                nextEmail,
+                nextMobile,
+                resolvedRoleId,
+                updatedManagerId,
+                nextDepartment,
+                nextRegion,
+                nextArea,
+                nextJoiningDate,
+                existingUser.id,
+              ],
+            }
+          );
+
+          const updatedObj = {
+            ...existingUser,
+            full_name: nextFullName,
+            email: nextEmail,
+            mobile: nextMobile,
+            employee_code: nextEmpCode,
+            role_id: resolvedRoleId,
+            manager_id: updatedManagerId,
+            department: nextDepartment,
+            region: nextRegion,
+            area: nextArea,
+            joining_date: nextJoiningDate,
+          };
+          if (existingUser.email) emailToUser.delete(existingUser.email.toLowerCase().trim());
+          if (existingUser.employee_code) empCodeToUser.delete(existingUser.employee_code.toLowerCase().trim());
+          if (nextEmail) emailToUser.set(nextEmail.toLowerCase().trim(), updatedObj);
+          if (nextEmpCode) empCodeToUser.set(nextEmpCode.toLowerCase().trim(), updatedObj);
+          summary.updated++;
+        } catch (rowErr) {
+          summary.errors.push({ row: rowNumber, error: rowErr.message });
+          summary.skipped++;
+        }
+        continue;
+      }
+
+      // Insert new user
       if (!full_name) {
         summary.errors.push({ row: rowNumber, error: 'Full Name is required' });
         summary.skipped++;
@@ -721,18 +838,6 @@ const importUsers = async (req, res) => {
         continue;
       }
 
-      if (emailToId.has(email)) {
-        summary.errors.push({ row: rowNumber, error: `Email "${email}" is already registered` });
-        summary.skipped++;
-        continue;
-      }
-
-      if (employee_code && usedEmpCodes.has(employee_code.toLowerCase())) {
-        summary.errors.push({ row: rowNumber, error: `Employee Code "${employee_code}" is already assigned` });
-        summary.skipped++;
-        continue;
-      }
-
       const roleId = resolveRoleId(roleStr);
       if (!roleId) {
         summary.errors.push({ row: rowNumber, error: `Invalid role "${roleStr}". Allowed: ASM, Technical Executive, Admin, etc.` });
@@ -740,22 +845,9 @@ const importUsers = async (req, res) => {
         continue;
       }
 
-      let managerId = null;
-      if (manager_email) {
-        if (emailToId.has(manager_email)) {
-          managerId = emailToId.get(manager_email);
-        }
-      }
-
-      // Format date if provided
-      if (joining_date) {
-        const d = new Date(joining_date);
-        if (!isNaN(d.getTime())) {
-          joining_date = d.toISOString().split('T')[0];
-        } else {
-          joining_date = null;
-        }
-      }
+      const managerId = manager_email && emailToUser.has(manager_email)
+        ? emailToUser.get(manager_email).id
+        : null;
 
       try {
         const passwordHash = rawPassword ? await bcrypt.hash(rawPassword, 12) : defaultHash;
@@ -773,8 +865,21 @@ const importUsers = async (req, res) => {
         );
 
         const newId = insertRes.insertId || insertRes;
-        emailToId.set(email, newId);
-        if (employee_code) usedEmpCodes.add(employee_code.toLowerCase());
+        const insertedObj = {
+          id: newId,
+          full_name,
+          email,
+          mobile,
+          employee_code,
+          role_id: roleId,
+          manager_id: managerId,
+          department,
+          region,
+          area,
+          joining_date,
+        };
+        emailToUser.set(email, insertedObj);
+        if (employee_code) empCodeToUser.set(employee_code.toLowerCase(), insertedObj);
         summary.imported++;
       } catch (rowErr) {
         summary.errors.push({ row: rowNumber, error: rowErr.message });
@@ -785,12 +890,16 @@ const importUsers = async (req, res) => {
     await log({
       action: 'BULK_USERS_IMPORTED',
       module: 'users',
-      newValue: { imported: summary.imported, total: summary.total, skipped: summary.skipped },
+      newValue: { imported: summary.imported, updated: summary.updated, total: summary.total, skipped: summary.skipped },
       performedBy: req.user.id,
       req
     });
 
-    return sendSuccess(res, `Bulk import finished: ${summary.imported} imported, ${summary.skipped} skipped`, summary);
+    return sendSuccess(
+      res,
+      `Bulk import finished: ${summary.imported} imported, ${summary.updated} updated, ${summary.skipped} skipped`,
+      summary
+    );
   } catch (err) {
     return sendError(res, err.message, 500);
   }
