@@ -189,6 +189,18 @@ app.listen(PORT, async () => {
       logger.warn('Ponds column verify note: ' + colErr.message);
     }
 
+    // Ensure users.employee_code column exists
+    try {
+      const [uCols] = await sequelize.query('DESCRIBE users;');
+      const uColNames = uCols.map(c => c.Field);
+      if (!uColNames.includes('employee_code')) {
+        await sequelize.query('ALTER TABLE users ADD COLUMN employee_code VARCHAR(50) NULL AFTER full_name;');
+        logger.info('Added employee_code column to users table.');
+      }
+    } catch (uColErr) {
+      logger.warn('Users column verify note: ' + uColErr.message);
+    }
+
     // Ensure followups columns (test_required, test_details, tank_id) exist
     try {
       const [fCols] = await sequelize.query('DESCRIBE followups;');

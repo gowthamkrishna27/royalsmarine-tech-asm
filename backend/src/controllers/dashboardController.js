@@ -219,7 +219,7 @@ const getSalesManagerDashboard = async (userId) => {
   );
 
   const [myTechsList] = await sequelize.query(
-    `SELECT u.id, u.uuid, u.full_name, u.email, u.mobile, u.area, u.department, u.status,
+    `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.area, u.department, u.status,
             u.joining_date, u.last_login, u.created_at,
             (SELECT COUNT(*) FROM clients c WHERE c.assigned_salesperson_id = u.id AND c.deleted_at IS NULL) as total_farmers,
             (SELECT COUNT(*) FROM clients c WHERE c.assigned_salesperson_id = u.id AND c.status = 'active' AND c.deleted_at IS NULL) as active_farmers,

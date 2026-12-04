@@ -404,7 +404,14 @@ function TechsModal({ techs, totalCount, searchTerm, onSearchChange, onClose }) 
                             {tech.full_name?.[0]?.toUpperCase() || 'T'}
                           </div>
                           <div className="min-w-0">
-                            <h3 className="text-sm font-bold text-gray-900 truncate">{tech.full_name}</h3>
+                            <h3 className="text-sm font-bold text-gray-900 truncate">
+                              {tech.full_name}
+                              {(tech.employee_code || tech.id) && (
+                                <span className="ml-1.5 text-xs font-mono font-normal text-gray-400">
+                                  ({tech.employee_code || tech.id})
+                                </span>
+                              )}
+                            </h3>
                             {tech.area ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 mt-0.5">
                                 <MapPinIcon className="w-3 h-3 text-emerald-600 shrink-0" />
@@ -529,6 +536,8 @@ function ManagerDashboard({ data }) {
     const q = searchTerm.toLowerCase();
     return (
       t.full_name?.toLowerCase().includes(q) ||
+      t.employee_code?.toLowerCase().includes(q) ||
+      String(t.id) === q ||
       t.email?.toLowerCase().includes(q) ||
       t.mobile?.includes(q) ||
       t.area?.toLowerCase().includes(q)

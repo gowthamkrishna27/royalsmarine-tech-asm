@@ -47,6 +47,7 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
         const roleId = user.role_id || roles?.find(r => r.name === user.role)?.id || '';
         reset({
           full_name: user.full_name || '',
+          employee_code: user.employee_code || (user.id ? String(user.id) : ''),
           email: user.email || '',
           mobile: user.mobile || '',
           role_id: roleId,
@@ -72,6 +73,7 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
       } else {
         reset({
           full_name: '',
+          employee_code: '',
           email: '',
           mobile: '',
           role_id: '',
@@ -123,6 +125,7 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
     try {
       const payload = {
         full_name: formData.full_name,
+        employee_code: (isAsm || isTechExec) ? (formData.employee_code?.trim() || null) : null,
         mobile: formData.mobile,
         role_id: Number(formData.role_id),
         status: formData.status || 'active',
@@ -225,37 +228,47 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
 
         {/* Section 2: ASM Specific Setup */}
         {isAsm && (
-          <div className="border border-blue-200 bg-blue-50/40 rounded-xl p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex items-center gap-2 text-blue-900 font-semibold text-sm">
-              <span className="p-1 rounded-md bg-blue-100 text-blue-700">
-                <UserGroupIcon className="w-4 h-4" />
-              </span>
-              Area Sales Manager (ASM) Territory & Team
-            </div>
+          <div className="pt-2 border-t border-gray-100 space-y-3.5">
+            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+              <UserGroupIcon className="w-3.5 h-3.5" /> Territory & Team
+            </h4>
 
-            <div>
-              <label className="label text-blue-950 font-medium">
-                Assigned Region <span className="text-red-500">*</span>
-              </label>
-              <input
-                {...register('region', { required: isAsm && 'Assigned region is required for ASM' })}
-                className="input bg-white"
-                placeholder="e.g. Nellore Region, South Coast Zone, Krishna District"
-              />
-              {errors.region && <p className="text-xs text-red-500 mt-1">{errors.region.message}</p>}
-              <p className="text-[11px] text-gray-500 mt-1">Territory or region managed by this ASM.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="label">
+                  Assigned Region <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('region', { required: isAsm && 'Assigned region is required for ASM' })}
+                  className="input"
+                  placeholder="e.g. Nellore Region, South Coast Zone"
+                />
+                {errors.region && <p className="text-xs text-red-500 mt-1">{errors.region.message}</p>}
+              </div>
+
+              <div>
+                <label className="label">
+                  Employee Code <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('employee_code', { required: isAsm && 'Employee code is required' })}
+                  className="input font-mono"
+                  placeholder="e.g. ASM-001"
+                />
+                {errors.employee_code && <p className="text-xs text-red-500 mt-1">{errors.employee_code.message}</p>}
+              </div>
             </div>
 
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-2">
-                <label className="label text-blue-950 font-medium !mb-0">
+                <label className="label !mb-0">
                   Assign Technical Executives ({selectedExecIds.length} selected)
                 </label>
                 <div className="flex items-center gap-2 text-xs">
                   <button
                     type="button"
                     onClick={selectAllUnassigned}
-                    className="text-blue-600 hover:text-blue-800 font-medium hover:underline"
+                    className="text-gray-700 hover:text-gray-900 font-medium hover:underline"
                   >
                     Select Unassigned
                   </button>
@@ -277,7 +290,7 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                   value={execSearch}
                   onChange={e => setExecSearch(e.target.value)}
                   placeholder="Filter executives by name, area, or mobile..."
-                  className="input pl-8 py-1.5 text-xs bg-white"
+                  className="input pl-8 py-1.5 text-xs"
                 />
                 {execSearch && (
                   <button
@@ -290,7 +303,7 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                 )}
               </div>
 
-              <div className="max-h-48 overflow-y-auto border border-blue-200/80 rounded-lg bg-white divide-y divide-gray-100 shadow-inner">
+              <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg bg-white divide-y divide-gray-100">
                 {filteredExecutives.length === 0 ? (
                   <div className="p-4 text-center text-xs text-gray-400">
                     No technical executives found matching "{execSearch}"
@@ -303,8 +316,8 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                     return (
                       <label
                         key={exec.id}
-                        className={`flex items-center justify-between gap-2 p-2.5 hover:bg-blue-50/40 cursor-pointer text-xs transition select-none ${
-                          isChecked ? 'bg-blue-50/70' : ''
+                        className={`flex items-center justify-between gap-2 p-2.5 hover:bg-gray-50 cursor-pointer text-xs transition select-none ${
+                          isChecked ? 'bg-gray-50' : ''
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -318,20 +331,18 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                             <span className="font-medium text-gray-900 block sm:inline truncate">{exec.full_name}</span>
                             <span className="text-gray-400 text-[11px] sm:ml-2 font-mono">({exec.mobile})</span>
                             {exec.area && (
-                              <span className="sm:ml-2 inline-flex items-center text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded text-[10px] font-medium border border-emerald-100">
-                                📍 {exec.area}
-                              </span>
+                              <span className="sm:ml-2 text-gray-500 text-[11px]">· {exec.area}</span>
                             )}
                           </div>
                         </div>
 
                         <div className="shrink-0 text-right">
                           {isChecked ? (
-                            <span className="text-[10px] text-blue-700 bg-blue-100 font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <span className="text-[10px] text-gray-700 bg-gray-100 font-medium px-2 py-0.5 rounded flex items-center gap-1">
                               <CheckIcon className="w-3 h-3" /> Reporting
                             </span>
                           ) : isAssignedElsewhere ? (
-                            <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
                               ASM: {exec.manager_name || 'Other'}
                             </span>
                           ) : (
@@ -343,44 +354,37 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                   })
                 )}
               </div>
-              <p className="text-[11px] text-gray-500 mt-1.5">
-                Checked executives will have their reporting manager set to this ASM.
-              </p>
             </div>
           </div>
         )}
 
         {/* Section 2: Technical Executive Specific Setup */}
         {isTechExec && (
-          <div className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
-              <span className="p-1 rounded-md bg-emerald-100 text-emerald-700">
-                <MapPinIcon className="w-4 h-4" />
-              </span>
-              Technical Executive Territory & Reporting
-            </div>
+          <div className="pt-2 border-t border-gray-100 space-y-3.5">
+            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+              <MapPinIcon className="w-3.5 h-3.5" /> Territory & Reporting
+            </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="label text-emerald-950 font-medium">
+                <label className="label">
                   Assigned Area <span className="text-red-500">*</span>
                 </label>
                 <input
                   {...register('area', { required: isTechExec && 'Area is required for Technical Executive' })}
-                  className="input bg-white"
+                  className="input"
                   placeholder="e.g. Kavali, Bapatla, Bhimavaram"
                 />
                 {errors.area && <p className="text-xs text-red-500 mt-1">{errors.area.message}</p>}
-                <p className="text-[11px] text-gray-500 mt-1">Field territory assigned to this executive.</p>
               </div>
 
               <div>
-                <label className="label text-emerald-950 font-medium">
+                <label className="label">
                   Assign under ASM <span className="text-red-500">*</span>
                 </label>
                 <select
                   {...register('manager_id', { required: isTechExec && 'Please select reporting ASM' })}
-                  className="input bg-white font-medium"
+                  className="input font-medium"
                 >
                   <option value="">Select ASM (Area Sales Manager)</option>
                   {asms?.filter(m => (m.status ? m.status === 'active' : true))?.map(m => (
@@ -390,7 +394,18 @@ function UserModal({ open, onClose, user, roles, asms, technicalExecutives, onSa
                   ))}
                 </select>
                 {errors.manager_id && <p className="text-xs text-red-500 mt-1">{errors.manager_id.message}</p>}
-                <p className="text-[11px] text-gray-500 mt-1">ASM this executive reports to.</p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="label">
+                  Employee Code <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('employee_code', { required: isTechExec && 'Employee code is required' })}
+                  className="input font-mono"
+                  placeholder="e.g. TE-001"
+                />
+                {errors.employee_code && <p className="text-xs text-red-500 mt-1">{errors.employee_code.message}</p>}
               </div>
             </div>
           </div>
@@ -629,11 +644,14 @@ export default function Users() {
                               </div>
                               <div className="min-w-0">
                                 <div className="font-semibold text-gray-900 truncate">{u.full_name}</div>
-                                {u.department ? (
-                                  <span className="text-[11px] text-gray-400 font-medium">{u.department}</span>
-                                ) : (
-                                  <span className="text-[11px] text-gray-400">#{u.id}</span>
-                                )}
+                                <div className="text-[11px] text-gray-400 font-medium flex items-center gap-1.5">
+                                  {(isAsmUser || isTechExecUser) && (u.employee_code || u.id) && (
+                                    <span className="font-mono text-gray-500">
+                                      {u.employee_code || u.id}
+                                    </span>
+                                  )}
+                                  <span>{u.department || ((isAsmUser || isTechExecUser) ? '' : `#${u.id}`)}</span>
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -769,10 +787,15 @@ export default function Users() {
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold text-gray-900 text-sm leading-tight truncate">{u.full_name}</div>
-                            <div className="flex items-center gap-2 mt-1">
+                            <div className="flex items-center gap-2 mt-1 flex-wrap">
                               <Badge color={isAsmUser ? 'blue' : isTechExecUser ? 'green' : 'gray'}>
                                 {u.role_display}
                               </Badge>
+                              {(isAsmUser || isTechExecUser) && (u.employee_code || u.id) && (
+                                <span className="text-[11px] font-mono text-gray-500">
+                                  {u.employee_code || u.id}
+                                </span>
+                              )}
                               {u.department && (
                                 <span className="text-[11px] text-gray-400 truncate">{u.department}</span>
                               )}

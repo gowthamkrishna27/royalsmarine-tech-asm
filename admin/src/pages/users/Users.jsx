@@ -4,6 +4,7 @@ import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs/dist/exceljs.min.js';
 import { userApi } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { downloadBlob } from '../../hooks/useApi';
 import { PageSpinner } from '../../components/common/Spinner';
 import Pagination from '../../components/common/Pagination';
@@ -15,6 +16,7 @@ import {
   UserGroupIcon as UsersIcon,
   PlusIcon as Plus,
   PencilSquareIcon as Pencil,
+  TrashIcon,
   MapPinIcon as MapPin,
   CheckIcon as Check,
   PhoneIcon as Phone,
@@ -53,6 +55,7 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
         const roleId = user.role_id || roles?.find(r => r.name === user.role)?.id || '';
         reset({
           full_name: user.full_name || '',
+          employee_code: user.employee_code || (user.id ? String(user.id) : ''),
           email: user.email || '',
           mobile: user.mobile || '',
           role_id: roleId,
@@ -78,6 +81,7 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
       } else {
         reset({
           full_name: '',
+          employee_code: '',
           email: '',
           mobile: '',
           role_id: '',
@@ -129,6 +133,7 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
     try {
       const payload = {
         full_name: formData.full_name,
+        employee_code: (isAsm || isTechExec) ? (formData.employee_code?.trim() || null) : null,
         mobile: formData.mobile,
         role_id: Number(formData.role_id),
         status: formData.status || 'active',
@@ -231,37 +236,47 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
 
         {/* Section 2: ASM Specific Setup */}
         {isAsm && (
-          <div className="border border-blue-200 bg-blue-50/40 rounded-xl p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex items-center gap-2 text-blue-900 font-semibold text-sm">
-              <span className="p-1 rounded-md bg-blue-100 text-blue-700">
-                <UsersIcon className="w-4 h-4" />
-              </span>
-              Area Sales Manager (ASM) Territory & Team
-            </div>
+          <div className="pt-2 border-t border-gray-100 space-y-3.5">
+            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+              <UsersIcon className="w-3.5 h-3.5" /> Territory & Team
+            </h4>
 
-            <div>
-              <label className="label text-blue-950 font-medium">
-                Assigned Region <span className="text-red-500">*</span>
-              </label>
-              <input
-                {...register('region', { required: isAsm && 'Assigned region is required for ASM' })}
-                className="input bg-white"
-                placeholder="e.g. Nellore Region, South Coast Zone, Krishna District"
-              />
-              {errors.region && <p className="text-xs text-red-500 mt-1">{errors.region.message}</p>}
-              <p className="text-[11px] text-gray-500 mt-1">Territory or region managed by this ASM.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="label">
+                  Assigned Region <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('region', { required: isAsm && 'Assigned region is required for ASM' })}
+                  className="input"
+                  placeholder="e.g. Nellore Region, South Coast Zone"
+                />
+                {errors.region && <p className="text-xs text-red-500 mt-1">{errors.region.message}</p>}
+              </div>
+
+              <div>
+                <label className="label">
+                  Employee Code <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('employee_code', { required: isAsm && 'Employee code is required' })}
+                  className="input font-mono"
+                  placeholder="e.g. ASM-001"
+                />
+                {errors.employee_code && <p className="text-xs text-red-500 mt-1">{errors.employee_code.message}</p>}
+              </div>
             </div>
 
             <div>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-2">
-                <label className="label text-blue-950 font-medium !mb-0">
+                <label className="label !mb-0">
                   Assign Technical Executives ({selectedExecIds.length} selected)
                 </label>
                 <div className="flex items-center gap-2 text-xs">
                   <button
                     type="button"
                     onClick={selectAllUnassigned}
-                    className="text-blue-600 hover:text-blue-800 font-medium hover:underline"
+                    className="text-gray-700 hover:text-gray-900 font-medium hover:underline"
                   >
                     Select Unassigned
                   </button>
@@ -283,7 +298,7 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                   value={execSearch}
                   onChange={e => setExecSearch(e.target.value)}
                   placeholder="Filter executives by name, area, or mobile..."
-                  className="input pl-8 py-1.5 text-xs bg-white"
+                  className="input pl-8 py-1.5 text-xs"
                 />
                 {execSearch && (
                   <button
@@ -296,7 +311,7 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                 )}
               </div>
 
-              <div className="max-h-48 overflow-y-auto border border-blue-200/80 rounded-lg bg-white divide-y divide-gray-100 shadow-inner">
+              <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg bg-white divide-y divide-gray-100">
                 {filteredExecutives.length === 0 ? (
                   <div className="p-4 text-center text-xs text-gray-400">
                     No technical executives found matching "{execSearch}"
@@ -309,8 +324,8 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                     return (
                       <label
                         key={exec.id}
-                        className={`flex items-center justify-between gap-2 p-2.5 hover:bg-blue-50/40 cursor-pointer text-xs transition select-none ${
-                          isChecked ? 'bg-blue-50/70' : ''
+                        className={`flex items-center justify-between gap-2 p-2.5 hover:bg-gray-50 cursor-pointer text-xs transition select-none ${
+                          isChecked ? 'bg-gray-50' : ''
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -324,21 +339,18 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                             <span className="font-medium text-gray-900 block sm:inline truncate">{exec.full_name}</span>
                             <span className="text-gray-400 text-[11px] sm:ml-2 font-mono">({exec.mobile})</span>
                             {exec.area && (
-                              <span className="sm:ml-2 inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded text-[10px] font-medium border border-emerald-200">
-                                <MapPin className="w-2.5 h-2.5 text-emerald-600" />
-                                <span>{exec.area}</span>
-                              </span>
+                              <span className="sm:ml-2 text-gray-500 text-[11px]">· {exec.area}</span>
                             )}
                           </div>
                         </div>
 
                         <div className="shrink-0 text-right">
                           {isChecked ? (
-                            <span className="text-[10px] text-blue-700 bg-blue-100 font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <span className="text-[10px] text-gray-700 bg-gray-100 font-medium px-2 py-0.5 rounded flex items-center gap-1">
                               <Check className="w-3 h-3" /> Reporting
                             </span>
                           ) : isAssignedElsewhere ? (
-                            <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                            <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">
                               ASM: {exec.manager_name || 'Other'}
                             </span>
                           ) : (
@@ -350,44 +362,37 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                   })
                 )}
               </div>
-              <p className="text-[11px] text-gray-500 mt-1.5">
-                Checked executives will have their reporting manager set to this ASM.
-              </p>
             </div>
           </div>
         )}
 
         {/* Section 2: Technical Executive Specific Setup */}
         {isTechExec && (
-          <div className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
-              <span className="p-1 rounded-md bg-emerald-100 text-emerald-700">
-                <MapPin className="w-4 h-4" />
-              </span>
-              Technical Executive Territory & Reporting
-            </div>
+          <div className="pt-2 border-t border-gray-100 space-y-3.5">
+            <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5" /> Territory & Reporting
+            </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="label text-emerald-950 font-medium">
+                <label className="label">
                   Assigned Area <span className="text-red-500">*</span>
                 </label>
                 <input
                   {...register('area', { required: isTechExec && 'Area is required for Technical Executive' })}
-                  className="input bg-white"
+                  className="input"
                   placeholder="e.g. Kavali, Bapatla, Bhimavaram"
                 />
                 {errors.area && <p className="text-xs text-red-500 mt-1">{errors.area.message}</p>}
-                <p className="text-[11px] text-gray-500 mt-1">Field territory assigned to this executive.</p>
               </div>
 
               <div>
-                <label className="label text-emerald-950 font-medium">
+                <label className="label">
                   Assign under ASM <span className="text-red-500">*</span>
                 </label>
                 <select
                   {...register('manager_id', { required: isTechExec && 'Please select reporting ASM' })}
-                  className="input bg-white font-medium"
+                  className="input font-medium"
                 >
                   <option value="">Select ASM (Area Sales Manager)</option>
                   {asms?.filter(m => (m.status ? m.status === 'active' : true))?.map(m => (
@@ -397,7 +402,18 @@ export function UserModal({ open, onClose, user, roles, asms, technicalExecutive
                   ))}
                 </select>
                 {errors.manager_id && <p className="text-xs text-red-500 mt-1">{errors.manager_id.message}</p>}
-                <p className="text-[11px] text-gray-500 mt-1">ASM this executive reports to.</p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="label">
+                  Employee Code <span className="text-red-500">*</span>
+                </label>
+                <input
+                  {...register('employee_code', { required: isTechExec && 'Employee code is required' })}
+                  className="input font-mono"
+                  placeholder="e.g. TE-001"
+                />
+                {errors.employee_code && <p className="text-xs text-red-500 mt-1">{errors.employee_code.message}</p>}
               </div>
             </div>
           </div>
@@ -473,6 +489,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         { text: 'Email', mandatory: true, width: 28 },
         { text: 'Mobile', mandatory: true, width: 16 },
         { text: 'Role', mandatory: true, width: 20 },
+        { text: 'Employee Code', mandatory: false, width: 18 },
         { text: 'Region', mandatory: false, width: 20 },
         { text: 'Area', mandatory: false, width: 18 },
         { text: 'Department', mandatory: false, width: 18 },
@@ -628,6 +645,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
       headerRow.forEach((cell, idx) => {
         const clean = String(cell || '').toLowerCase().replace(/[^a-z0-9]/g, '');
         if (clean.includes('fullname') || clean === 'name') colMap.full_name = idx;
+        else if (clean.includes('employeecode') || clean.includes('empcode') || clean === 'empid') colMap.employee_code = idx;
         else if (clean.includes('email') && !clean.includes('manager')) colMap.email = idx;
         else if (clean.includes('mobile') || clean.includes('phone')) colMap.mobile = idx;
         else if (clean.includes('role')) colMap.role = idx;
@@ -643,12 +661,13 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
       const colEmail = colMap.email ?? 1;
       const colMobile = colMap.mobile ?? 2;
       const colRole = colMap.role ?? 3;
-      const colRegion = colMap.region ?? 4;
-      const colArea = colMap.area ?? 5;
-      const colDept = colMap.department ?? 6;
-      const colManager = colMap.manager_email ?? 7;
-      const colJoining = colMap.joining_date ?? 8;
-      const colPassword = colMap.password ?? 9;
+      const colEmpCode = colMap.employee_code ?? 4;
+      const colRegion = colMap.region ?? (colMap.employee_code !== undefined ? 5 : 4);
+      const colArea = colMap.area ?? (colMap.employee_code !== undefined ? 6 : 5);
+      const colDept = colMap.department ?? (colMap.employee_code !== undefined ? 7 : 6);
+      const colManager = colMap.manager_email ?? (colMap.employee_code !== undefined ? 8 : 7);
+      const colJoining = colMap.joining_date ?? (colMap.employee_code !== undefined ? 9 : 8);
+      const colPassword = colMap.password ?? 10;
 
       const salesManagerRole = roles?.find(r => r.name === 'sales_manager');
       const salesExecutiveRole = roles?.find(r => r.name === 'sales_executive');
@@ -680,6 +699,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         const email = String(row[colEmail] || '').trim().toLowerCase();
         const mobile = String(row[colMobile] || '').trim();
         const roleStr = String(row[colRole] || '').trim();
+        const employeeCode = colMap.employee_code !== undefined ? (String(row[colEmpCode] || '').trim() || null) : null;
         const region = String(row[colRegion] || '').trim() || null;
         const area = String(row[colArea] || '').trim() || null;
         const department = String(row[colDept] || '').trim() || null;
@@ -725,6 +745,7 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
         try {
           const res = await userApi.create({
             full_name: fullName,
+            employee_code: employeeCode,
             email,
             mobile,
             role_id: roleId,
@@ -931,9 +952,72 @@ export function UserImportModal({ open, onClose, onImportSuccess, roles, asms })
   );
 }
 
+export const getEmpId = (u) => {
+  if (!u) return '—';
+  if (u.employee_code) return u.employee_code;
+  if (u.id !== undefined && u.id !== null) return String(u.id);
+  return '—';
+};
+
+export const canDeleteUser = (target, currentUser) => {
+  if (!target || !currentUser) return false;
+  const isAdmin = currentUser.role === 'super_admin' || currentUser.role === 'admin';
+  if (!isAdmin) return false;
+  if (String(target.id) === String(currentUser.id)) return false;
+  return currentUser.role === 'super_admin' || target.role !== 'super_admin';
+};
+
+export function DeleteUserModal({ user, onClose, onDeleted }) {
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDelete = async () => {
+    if (!user) return;
+    setDeleting(true);
+    try {
+      await userApi.delete(user.id);
+      toast.success('User deleted successfully');
+      onDeleted?.();
+      onClose();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete user');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <Modal open={Boolean(user)} onClose={deleting ? () => {} : onClose} title="Delete User" size="sm">
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600">
+          Delete <span className="font-semibold text-gray-900">{user?.full_name}</span>? This will permanently remove the user from the database.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={deleting}
+            className="btn-secondary btn-sm"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="btn-danger btn-sm"
+          >
+            {deleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Users() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const getRoleFromParam = (param) => {
@@ -952,6 +1036,7 @@ export default function Users() {
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [deletingUser, setDeletingUser] = useState(null);
 
   useEffect(() => {
     const roleParam = searchParams.get('role');
@@ -1106,6 +1191,7 @@ export default function Users() {
                   <thead>
                     <tr>
                       <th>Name</th>
+                      <th>Emp ID</th>
                       <th>Role</th>
                       <th>Email</th>
                       <th>Phone</th>
@@ -1128,6 +1214,9 @@ export default function Users() {
                         >
                           <td className="font-medium text-gray-900 whitespace-nowrap text-sm">
                             {u.full_name}
+                          </td>
+                          <td className="whitespace-nowrap font-mono text-xs text-gray-500">
+                            {(isAsmUser || isTechExecUser) ? getEmpId(u) : '—'}
                           </td>
                           <td className="whitespace-nowrap text-xs text-gray-600">
                             {u.role_display}
@@ -1156,12 +1245,25 @@ export default function Users() {
                             </button>
                           </td>
                           <td className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={() => openEditModal(u)}
-                              className="btn-secondary !py-1 !px-2.5 text-xs font-medium text-gray-700 hover:text-gray-900"
-                            >
-                              Edit
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => openEditModal(u)}
+                                className="btn-secondary !py-1 !px-2.5 text-xs font-medium text-gray-700 hover:text-gray-900"
+                              >
+                                Edit
+                              </button>
+                              {canDeleteUser(u, currentUser) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingUser(u)}
+                                  className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                                  title="Delete user"
+                                  aria-label={`Delete ${u.full_name}`}
+                                >
+                                  <TrashIcon className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1195,6 +1297,16 @@ export default function Users() {
         onImportSuccess={handleSaved}
         roles={roles}
         asms={asms}
+      />
+
+      {/* Delete Confirmation Modal */}
+      <DeleteUserModal
+        user={deletingUser}
+        onClose={() => setDeletingUser(null)}
+        onDeleted={() => {
+          if (data?.data?.length === 1 && page > 1) setPage(page - 1);
+          handleSaved();
+        }}
       />
     </div>
   );

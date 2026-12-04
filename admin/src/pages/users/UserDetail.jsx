@@ -2,16 +2,18 @@ import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { userApi, reportApi } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { downloadBlob } from '../../hooks/useApi';
 import { PageSpinner } from '../../components/common/Spinner';
 import Badge from '../../components/common/Badge';
-import { UserModal } from './Users';
+import { UserModal, DeleteUserModal, canDeleteUser, getEmpId } from './Users';
 import {
   ArrowLeftIcon as ArrowLeft,
   PhoneIcon as Phone,
   EnvelopeIcon as Mail,
   ArrowDownTrayIcon as Download,
   PencilSquareIcon as Pencil,
+  TrashIcon,
   UserIcon as User,
   UserGroupIcon as Users,
   MapPinIcon as MapPin,
@@ -27,7 +29,9 @@ export default function UserDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [downloadingReport, setDownloadingReport] = useState(false);
 
   const handleDownloadReport = async () => {
@@ -165,8 +169,8 @@ export default function UserDetail() {
                 </span>
               </button>
             </div>
-            <p className="text-xs text-gray-400 mt-1 flex items-center gap-1.5">
-              <span>User ID #{user.id}</span>
+            <p className="text-xs text-gray-400 mt-1 flex items-center gap-1.5 flex-wrap">
+              <span>{(isAsm || isTechExec) ? `Emp ID: ${getEmpId(user)}` : `User ID #${user.id}`}</span>
               {user.department && (
                 <>
                   <span className="text-gray-300">•</span>
@@ -216,6 +220,17 @@ export default function UserDetail() {
             <Pencil className="w-3.5 h-3.5" />
             <span>Edit Profile</span>
           </button>
+          {canDeleteUser(user, currentUser) && (
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(true)}
+                className="btn-secondary h-8 !py-0 px-2.5 text-xs inline-flex items-center justify-center text-gray-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50"
+                title="Delete user"
+                aria-label="Delete user"
+              >
+                <TrashIcon className="w-3.5 h-3.5" />
+              </button>
+            )}
         </div>
       </div>
 
@@ -575,11 +590,11 @@ export default function UserDetail() {
 
           <div className="flex flex-col justify-start">
             <span className="text-[11px] font-medium text-gray-400 uppercase tracking-wider block">
-              User ID
+              {(isAsm || isTechExec) ? 'Emp ID' : 'User ID'}
             </span>
             <div className="mt-1.5 min-h-[22px] flex items-center">
-              <span className="text-sm font-mono text-gray-500">
-                #{user.id}
+              <span className="text-sm font-mono text-gray-800">
+                {(isAsm || isTechExec) ? getEmpId(user) : `#${user.id}`}
               </span>
             </div>
           </div>
@@ -633,6 +648,9 @@ export default function UserDetail() {
                         >
                           {exec.full_name}
                         </Link>
+                        {getEmpId(exec) !== '—' && (
+                          <span className="ml-1.5 text-[11px] font-mono text-gray-400">({getEmpId(exec)})</span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-gray-600 font-mono text-[11px]">
                         <div>{exec.mobile || '—'}</div>
@@ -864,6 +882,18 @@ export default function UserDetail() {
           onSaved={handleSaved}
         />
       )}
+
+      {/* Delete User Modal */}
+      <DeleteUserModal
+        user={deleteModalOpen ? user : null}
+        onClose={() => setDeleteModalOpen(false)}
+        onDeleted={() => {
+          qc.invalidateQueries(['users']);
+          qc.invalidateQueries(['asms']);
+          qc.invalidateQueries(['technicalExecutives']);
+          navigate('/users');
+        }}
+      />
     </div>
   );
 }

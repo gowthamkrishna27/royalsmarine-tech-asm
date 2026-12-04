@@ -38,6 +38,7 @@ CREATE TABLE users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   uuid VARCHAR(36) NOT NULL UNIQUE,
   full_name VARCHAR(150) NOT NULL,
+  employee_code VARCHAR(50) NULL,
   email VARCHAR(150) NOT NULL UNIQUE,
   mobile VARCHAR(20) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
@@ -60,6 +61,7 @@ CREATE TABLE users (
   FOREIGN KEY (manager_id) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_email (email),
+  INDEX idx_employee_code (employee_code),
   INDEX idx_role_id (role_id),
   INDEX idx_manager_id (manager_id),
   INDEX idx_status (status)

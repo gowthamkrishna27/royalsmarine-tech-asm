@@ -7,7 +7,22 @@ const { sendSuccess, sendError, sendPaginated } = require('../utils/response');
 const { getPagination, buildMeta } = require('../utils/pagination');
 const { log } = require('../utils/audit');
 
+let userEmployeeCodeChecked = false;
+async function ensureUserEmployeeCodeCol() {
+  if (userEmployeeCodeChecked) return;
+  try {
+    const [cols] = await sequelize.query('SHOW COLUMNS FROM users;');
+    if (!cols.some(c => c.Field === 'employee_code')) {
+      await sequelize.query('ALTER TABLE users ADD COLUMN employee_code VARCHAR(50) NULL AFTER full_name;');
+    }
+    userEmployeeCodeChecked = true;
+  } catch (e) {
+    console.warn('ensureUserEmployeeCodeCol note:', e.message);
+  }
+}
+
 const listUsers = async (req, res) => {
+  await ensureUserEmployeeCodeCol();
   const { page, limit, offset } = getPagination(req.query);
   const { role, status, manager_id, search, region } = req.query;
 
@@ -27,8 +42,8 @@ const listUsers = async (req, res) => {
     }
   }
   if (search) {
-    where += ' AND (u.full_name LIKE ? OR u.email LIKE ? OR u.mobile LIKE ? OR u.region LIKE ? OR u.area LIKE ?)';
-    replacements.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    where += ' AND (u.full_name LIKE ? OR u.employee_code LIKE ? OR CAST(u.id AS CHAR) = ? OR u.email LIKE ? OR u.mobile LIKE ? OR u.region LIKE ? OR u.area LIKE ?)';
+    replacements.push(`%${search}%`, `%${search}%`, search.trim(), `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
 
   try {
@@ -38,7 +53,7 @@ const listUsers = async (req, res) => {
     );
 
     const [users] = await sequelize.query(
-      `SELECT u.id, u.uuid, u.full_name, u.email, u.mobile, u.department, u.region, u.area, u.status,
+      `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.department, u.region, u.area, u.status,
               u.joining_date, u.last_login, u.created_at,
               u.manager_id, u.role_id,
               r.name as role, r.display_name as role_display,
@@ -60,7 +75,9 @@ const listUsers = async (req, res) => {
 };
 
 const createUser = async (req, res) => {
-  const { full_name, email, mobile, role_id, manager_id, department, region, area, joining_date, password, executive_ids } = req.body;
+  await ensureUserEmployeeCodeCol();
+  const { full_name, employee_code, email, mobile, role_id, manager_id, department, region, area, joining_date, password, executive_ids } = req.body;
+  const empCode = employee_code ? String(employee_code).trim() : null;
 
   try {
     const [existing] = await sequelize.query(
@@ -69,17 +86,25 @@ const createUser = async (req, res) => {
     );
     if (existing[0]) return sendError(res, 'Email already registered', 409);
 
+    if (empCode) {
+      const [existingCode] = await sequelize.query(
+        'SELECT id FROM users WHERE (LOWER(employee_code) = LOWER(?) OR (employee_code IS NULL AND CAST(id AS CHAR) = ?)) AND deleted_at IS NULL LIMIT 1',
+        { replacements: [empCode, empCode] }
+      );
+      if (existingCode[0]) return sendError(res, 'Employee code already assigned to another user', 409);
+    }
+
     const hash = await bcrypt.hash(password || 'Welcome@123', 12);
     const uuid = uuidv4();
 
     await sequelize.query(
-      `INSERT INTO users (uuid, full_name, email, mobile, password_hash, role_id, manager_id, department, region, area, joining_date, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      { replacements: [uuid, full_name, email, mobile, hash, role_id, manager_id || null, department || null, region || null, area || null, joining_date || null, req.user.id] }
+      `INSERT INTO users (uuid, full_name, employee_code, email, mobile, password_hash, role_id, manager_id, department, region, area, joining_date, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      { replacements: [uuid, full_name, empCode, email, mobile, hash, role_id, manager_id || null, department || null, region || null, area || null, joining_date || null, req.user.id] }
     );
 
     const [[user]] = await sequelize.query(
-      `SELECT u.id, u.uuid, u.full_name, u.email, r.name as role FROM users u
+      `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, r.name as role FROM users u
        JOIN roles r ON u.role_id = r.id WHERE u.uuid = ? LIMIT 1`,
       { replacements: [uuid] }
     );
@@ -101,9 +126,10 @@ const createUser = async (req, res) => {
 };
 
 const getUser = async (req, res) => {
+  await ensureUserEmployeeCodeCol();
   try {
     const [users] = await sequelize.query(
-      `SELECT u.id, u.uuid, u.full_name, u.email, u.mobile, u.department, u.region, u.area, u.status,
+      `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.department, u.region, u.area, u.status,
               u.joining_date, u.last_login, u.created_at, u.updated_at,
               r.id as role_id, r.name as role, r.display_name as role_display,
               m.id as manager_id, m.full_name as manager_name, m.email as manager_email, m.mobile as manager_mobile, m.region as manager_region
@@ -119,7 +145,7 @@ const getUser = async (req, res) => {
 
     // Get assigned technical executives if any (e.g. for ASM)
     const [assignedExecutives] = await sequelize.query(
-      `SELECT u.id, u.full_name, u.email, u.mobile, u.area, u.status, u.last_login,
+      `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.area, u.status, u.last_login,
               (SELECT COUNT(*) FROM visits WHERE salesperson_id = u.id AND deleted_at IS NULL) as visits_count,
               (SELECT COUNT(*) FROM clients WHERE (assigned_salesperson_id = u.id OR (assigned_salesperson_id IS NULL AND created_by = u.id)) AND deleted_at IS NULL) as farmers_count
        FROM users u 
@@ -256,21 +282,33 @@ const getUser = async (req, res) => {
 };
 
 const updateUser = async (req, res) => {
-  const { full_name, mobile, role_id, manager_id, department, region, area, status, joining_date, executive_ids } = req.body;
+  await ensureUserEmployeeCodeCol();
+  const { full_name, employee_code, mobile, role_id, manager_id, department, region, area, status, joining_date, executive_ids } = req.body;
   try {
     const [users] = await sequelize.query(
-      'SELECT id, role_id, status FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      'SELECT id, role_id, status, employee_code FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       { replacements: [req.params.id] }
     );
     if (!users[0]) return sendError(res, 'User not found', 404);
 
     const finalStatus = status || users[0].status || 'active';
     const finalRoleId = role_id || users[0].role_id;
+    const finalEmpCode = employee_code !== undefined
+      ? (employee_code ? String(employee_code).trim() : null)
+      : users[0].employee_code;
+
+    if (finalEmpCode) {
+      const [existingCode] = await sequelize.query(
+        'SELECT id FROM users WHERE (LOWER(employee_code) = LOWER(?) OR (employee_code IS NULL AND CAST(id AS CHAR) = ?)) AND id != ? AND deleted_at IS NULL LIMIT 1',
+        { replacements: [finalEmpCode, finalEmpCode, req.params.id] }
+      );
+      if (existingCode[0]) return sendError(res, 'Employee code already assigned to another user', 409);
+    }
 
     await sequelize.query(
-      `UPDATE users SET full_name = ?, mobile = ?, role_id = ?, manager_id = ?,
+      `UPDATE users SET full_name = ?, employee_code = ?, mobile = ?, role_id = ?, manager_id = ?,
        department = ?, region = ?, area = ?, status = ?, joining_date = ?, updated_at = NOW() WHERE id = ?`,
-      { replacements: [full_name, mobile, finalRoleId, manager_id || null, department || null, region || null, area || null, finalStatus, joining_date || null, req.params.id] }
+      { replacements: [full_name, finalEmpCode, mobile, finalRoleId, manager_id || null, department || null, region || null, area || null, finalStatus, joining_date || null, req.params.id] }
     );
 
     // If executive_ids was provided in the update (e.g. managing executives for an ASM)
@@ -303,14 +341,89 @@ const updateUser = async (req, res) => {
 };
 
 const deleteUser = async (req, res) => {
+  await ensureUserEmployeeCodeCol();
+  const t = await sequelize.transaction();
   try {
-    await sequelize.query(
-      'UPDATE users SET deleted_at = NOW(), status = ? WHERE id = ?',
-      { replacements: ['inactive', req.params.id] }
+    const [users] = await sequelize.query(
+      `SELECT u.id, u.full_name, u.email, u.employee_code, r.name as role
+       FROM users u
+       JOIN roles r ON u.role_id = r.id
+       WHERE u.id = ? LIMIT 1`,
+      { replacements: [req.params.id], transaction: t }
     );
-    await log({ action: 'USER_DEACTIVATED', module: 'users', recordId: req.params.id, performedBy: req.user.id, req });
-    return sendSuccess(res, 'User deactivated successfully');
+    const target = users[0];
+    if (!target) {
+      await t.rollback();
+      return sendError(res, 'User not found', 404);
+    }
+
+    if (String(target.id) === String(req.user.id)) {
+      await t.rollback();
+      return sendError(res, 'You cannot delete your own account', 400);
+    }
+
+    if (req.user.role !== 'super_admin' && target.role === 'super_admin') {
+      await t.rollback();
+      return sendError(res, 'Only super admin can delete a super admin account', 403);
+    }
+
+    // Clear or remove any foreign key references before permanently deleting the user row
+    const [fkRefs] = await sequelize.query(
+      `SELECT kcu.TABLE_NAME, kcu.COLUMN_NAME, c.IS_NULLABLE
+       FROM information_schema.KEY_COLUMN_USAGE kcu
+       JOIN information_schema.COLUMNS c
+         ON c.TABLE_SCHEMA = kcu.TABLE_SCHEMA
+        AND c.TABLE_NAME = kcu.TABLE_NAME
+        AND c.COLUMN_NAME = kcu.COLUMN_NAME
+       WHERE kcu.REFERENCED_TABLE_SCHEMA = DATABASE()
+         AND kcu.REFERENCED_TABLE_NAME = 'users'`,
+      { transaction: t }
+    );
+
+    const priority = { followups: 1, visit_attachments: 2, visits: 3, notifications: 4 };
+    const sortedRefs = [...fkRefs].sort(
+      (a, b) => (priority[a.TABLE_NAME] || 10) - (priority[b.TABLE_NAME] || 10)
+    );
+
+    for (const ref of sortedRefs) {
+      const table = `\`${ref.TABLE_NAME.replace(/`/g, '')}\``;
+      const col = `\`${ref.COLUMN_NAME.replace(/`/g, '')}\``;
+      if (ref.IS_NULLABLE === 'YES') {
+        await sequelize.query(
+          `UPDATE ${table} SET ${col} = NULL WHERE ${col} = ?`,
+          { replacements: [target.id], transaction: t }
+        );
+      } else {
+        await sequelize.query(
+          `DELETE FROM ${table} WHERE ${col} = ?`,
+          { replacements: [target.id], transaction: t }
+        );
+      }
+    }
+
+    await sequelize.query('DELETE FROM users WHERE id = ?', {
+      replacements: [target.id],
+      transaction: t,
+    });
+
+    await t.commit();
+
+    await log({
+      action: 'USER_DELETED',
+      module: 'users',
+      recordId: target.id,
+      oldValue: {
+        full_name: target.full_name,
+        email: target.email,
+        employee_code: target.employee_code || null,
+        role: target.role,
+      },
+      performedBy: req.user.id,
+      req,
+    });
+    return sendSuccess(res, 'User permanently deleted');
   } catch (err) {
+    await t.rollback();
     return sendError(res, err.message, 500);
   }
 };
@@ -354,6 +467,7 @@ const downloadUserTemplate = async (req, res) => {
       { text: 'Email', mandatory: true, width: 28 },
       { text: 'Mobile', mandatory: true, width: 16 },
       { text: 'Role', mandatory: true, width: 20 },
+      { text: 'Employee Code', mandatory: false, width: 18 },
       { text: 'Region', mandatory: false, width: 20 },
       { text: 'Area', mandatory: false, width: 18 },
       { text: 'Department', mandatory: false, width: 18 },
@@ -473,6 +587,7 @@ const importUsers = async (req, res) => {
       }
       const clean = rawText.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (clean.includes('fullname') || clean === 'name') colMap.full_name = colNumber;
+      else if (clean.includes('employeecode') || clean.includes('empcode') || clean === 'empid') colMap.employee_code = colNumber;
       else if (clean.includes('email') && !clean.includes('manager')) colMap.email = colNumber;
       else if (clean.includes('mobile') || clean.includes('phone') || clean.includes('contact')) colMap.mobile = colNumber;
       else if (clean.includes('role')) colMap.role = colNumber;
@@ -488,12 +603,13 @@ const importUsers = async (req, res) => {
     const colEmail = colMap.email || 2;
     const colMobile = colMap.mobile || 3;
     const colRole = colMap.role || 4;
-    const colRegion = colMap.region || 5;
-    const colArea = colMap.area || 6;
-    const colDept = colMap.department || 7;
-    const colManager = colMap.manager_email || 8;
-    const colJoining = colMap.joining_date || 9;
-    const colPassword = colMap.password || 10;
+    const colEmpCode = colMap.employee_code || 5;
+    const colRegion = colMap.region || (colMap.employee_code ? 6 : 5);
+    const colArea = colMap.area || (colMap.employee_code ? 7 : 6);
+    const colDept = colMap.department || (colMap.employee_code ? 8 : 7);
+    const colManager = colMap.manager_email || (colMap.employee_code ? 9 : 8);
+    const colJoining = colMap.joining_date || (colMap.employee_code ? 10 : 9);
+    const colPassword = colMap.password || 11;
 
     const extractVal = (rowValues, colIndex) => {
       if (!colIndex || !rowValues || rowValues[colIndex] === undefined || rowValues[colIndex] === null) return '';
@@ -540,11 +656,14 @@ const importUsers = async (req, res) => {
       return roleMap.get(clean) || roleMap.get(roleStr.toLowerCase().trim()) || null;
     };
 
-    // Pre-cache existing users by email
-    const [existingUsers] = await sequelize.query('SELECT id, email FROM users WHERE deleted_at IS NULL');
+    await ensureUserEmployeeCodeCol();
+    // Pre-cache existing users by email and employee_code
+    const [existingUsers] = await sequelize.query('SELECT id, email, employee_code FROM users WHERE deleted_at IS NULL');
     const emailToId = new Map();
+    const usedEmpCodes = new Set();
     existingUsers.forEach(u => {
       if (u.email) emailToId.set(u.email.toLowerCase().trim(), u.id);
+      if (u.employee_code) usedEmpCodes.add(u.employee_code.toLowerCase().trim());
     });
 
     // Default password hash cached to avoid repeated bcrypt work
@@ -564,6 +683,7 @@ const importUsers = async (req, res) => {
       const email = extractVal(values, colEmail).toLowerCase();
       const mobile = extractVal(values, colMobile);
       const roleStr = extractVal(values, colRole);
+      const employee_code = colMap.employee_code ? (extractVal(values, colEmpCode) || null) : null;
       const region = extractVal(values, colRegion) || null;
       const area = extractVal(values, colArea) || null;
       const department = extractVal(values, colDept) || null;
@@ -601,6 +721,12 @@ const importUsers = async (req, res) => {
         continue;
       }
 
+      if (employee_code && usedEmpCodes.has(employee_code.toLowerCase())) {
+        summary.errors.push({ row: rowNumber, error: `Employee Code "${employee_code}" is already assigned` });
+        summary.skipped++;
+        continue;
+      }
+
       const roleId = resolveRoleId(roleStr);
       if (!roleId) {
         summary.errors.push({ row: rowNumber, error: `Invalid role "${roleStr}". Allowed: ASM, Technical Executive, Admin, etc.` });
@@ -630,11 +756,11 @@ const importUsers = async (req, res) => {
         const uuid = uuidv4();
 
         const [insertRes] = await sequelize.query(
-          `INSERT INTO users (uuid, full_name, email, mobile, password_hash, role_id, manager_id, department, region, area, joining_date, status, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+          `INSERT INTO users (uuid, full_name, employee_code, email, mobile, password_hash, role_id, manager_id, department, region, area, joining_date, status, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
           {
             replacements: [
-              uuid, full_name, email, mobile, passwordHash, roleId, managerId,
+              uuid, full_name, employee_code, email, mobile, passwordHash, roleId, managerId,
               department, region, area, joining_date, req.user.id
             ]
           }
@@ -642,6 +768,7 @@ const importUsers = async (req, res) => {
 
         const newId = insertRes.insertId || insertRes;
         emailToId.set(email, newId);
+        if (employee_code) usedEmpCodes.add(employee_code.toLowerCase());
         summary.imported++;
       } catch (rowErr) {
         summary.errors.push({ row: rowNumber, error: rowErr.message });

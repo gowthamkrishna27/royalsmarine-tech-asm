@@ -44,7 +44,14 @@ export default function ProfilePage() {
               <p className="text-sm text-blue-600 font-medium">{formatRole(user?.role)}</p>
             </div>
           </div>
-          {[['Email', user?.email], ['Mobile', user?.mobile], ['Department', user?.department || '—']].map(([label, val]) => (
+          {[
+            ...(user?.role === 'sales_manager' || user?.role === 'sales_executive' || user?.employee_code
+              ? [['Emp ID', user?.employee_code || (user?.id ? String(user.id) : '—')]]
+              : []),
+            ['Email', user?.email],
+            ['Mobile', user?.mobile],
+            ['Department', user?.department || '—'],
+          ].map(([label, val]) => (
             <div key={label} className="flex justify-between py-2 border-b border-gray-50">
               <span className="text-sm text-gray-500">{label}</span>
               <span className="text-sm font-medium text-gray-900">{val}</span>

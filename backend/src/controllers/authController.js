@@ -64,6 +64,7 @@ const login = async (req, res) => {
         id: user.id,
         uuid: user.uuid,
         full_name: user.full_name,
+        employee_code: user.employee_code || null,
         email: user.email,
         mobile: user.mobile,
         role: user.role_name,
@@ -166,7 +167,7 @@ const resetPassword = async (req, res) => {
 const getMe = async (req, res) => {
   try {
     const [users] = await sequelize.query(
-      `SELECT u.id, u.uuid, u.full_name, u.email, u.mobile, u.department, u.status, u.last_login,
+      `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.department, u.region, u.area, u.status, u.last_login,
               r.name as role, r.display_name as role_display,
               m.full_name as manager_name
        FROM users u
