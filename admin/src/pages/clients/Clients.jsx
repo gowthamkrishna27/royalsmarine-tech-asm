@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clientApi } from '../../services/api';
@@ -15,7 +15,7 @@ import toast from 'react-hot-toast';
 const CLIENT_TYPE_COLOR = { existing_client: 'green', new_prospect: 'blue', retailer: 'orange', corporate: 'purple', distributor: 'indigo', government: 'yellow', other: 'gray' };
 
 export default function Clients() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -23,6 +23,12 @@ export default function Clients() {
   const [asmId, setAsmId] = useState('');
   const [techId, setTechId] = useState('');
   const [status, setStatus] = useState(searchParams.get('status') || '');
+
+  useEffect(() => {
+    const st = searchParams.get('status');
+    setStatus(st || '');
+    setPage(1);
+  }, [searchParams]);
 
   // Fetch filter metadata (regions, ASMs, techs)
   const { data: filterMeta } = useQuery({
@@ -129,6 +135,9 @@ export default function Clients() {
     setTechId('');
     setStatus('');
     setPage(1);
+    if (searchParams.toString()) {
+      setSearchParams({});
+    }
   };
 
   const hasActiveFilters = Boolean(search || region || asmId || techId || status);
@@ -285,8 +294,15 @@ export default function Clients() {
           <select
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value);
+              const nextStatus = e.target.value;
+              setStatus(nextStatus);
               setPage(1);
+              setSearchParams((prev) => {
+                const updated = new URLSearchParams(prev);
+                if (nextStatus) updated.set('status', nextStatus);
+                else updated.delete('status');
+                return updated;
+              });
             }}
             className={`h-[38px] px-2.5 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer flex-1 min-w-[110px] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${status
               ? 'bg-blue-50/60 text-blue-900 border-blue-300 font-semibold'

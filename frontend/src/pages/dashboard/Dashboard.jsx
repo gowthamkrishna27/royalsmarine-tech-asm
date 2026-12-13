@@ -803,7 +803,7 @@ function ManagementDashboard({ data }) {
           value={data.active_farmers ?? 0}
           icon={CheckCircleIcon}
           color="emerald"
-          to="/clients"
+          to="/clients?status=active"
           bg="mint-green"
         />
         <StatCard
@@ -811,7 +811,7 @@ function ManagementDashboard({ data }) {
           value={data.inactive_farmers ?? 0}
           icon={XCircleIcon}
           color="gray"
-          to="/clients"
+          to="/clients?status=inactive"
           bg="mint-green"
         />
         <StatCard
