@@ -100,7 +100,7 @@ const listVisits = async (req, res) => {
     );
 
     const [visits] = await sequelize.query(
-      `SELECT v.id, v.uuid, v.visit_date, v.visit_time, v.meeting_type, v.person_met,
+      `SELECT v.id, v.uuid, v.client_id, v.visit_date, v.visit_time, v.meeting_type, v.person_met,
               v.visit_outcome, v.approval_status, v.next_followup_date, v.created_at,
               TIMESTAMPDIFF(SECOND, v.created_at, NOW()) as seconds_since_creation,
               v.tank_id, v.tank_number, v.harvest_details,

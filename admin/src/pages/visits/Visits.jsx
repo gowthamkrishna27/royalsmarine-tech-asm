@@ -453,12 +453,16 @@ export default function Visits() {
                       <tr key={v.id}>
                         <td className="text-gray-600 whitespace-nowrap">{v.visit_date}</td>
                         <td>
-                          <Link
-                            to={`/clients/${v.client_id || ''}`}
-                            className="font-medium text-gray-900 hover:text-blue-600"
-                          >
-                            {v.company_name}
-                          </Link>
+                          {v.client_id ? (
+                            <Link
+                              to={`/clients/${v.client_id}`}
+                              className="font-medium text-gray-900 hover:text-blue-600"
+                            >
+                              {v.company_name}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-gray-900">{v.company_name}</span>
+                          )}
                           {v.city && <p className="text-xs text-gray-400">{v.city}</p>}
                         </td>
                         <td className="text-gray-600 whitespace-nowrap font-medium text-xs">
@@ -497,9 +501,18 @@ export default function Visits() {
                   <div key={v.id} className="px-4 py-4">
                     <div className="flex justify-between items-start gap-2 mb-2">
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 truncate">
-                          {v.company_name}
-                        </p>
+                        {v.client_id ? (
+                          <Link
+                            to={`/clients/${v.client_id}`}
+                            className="font-semibold text-gray-900 hover:text-blue-600 truncate block"
+                          >
+                            {v.company_name}
+                          </Link>
+                        ) : (
+                          <p className="font-semibold text-gray-900 truncate">
+                            {v.company_name}
+                          </p>
+                        )}
                         <p className="text-xs text-gray-500 mt-0.5">
                           {v.visit_date} · {v.salesperson_name}
                         </p>
