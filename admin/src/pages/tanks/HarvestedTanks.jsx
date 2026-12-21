@@ -16,6 +16,7 @@ import {
   ArrowLeftIcon,
   ArrowDownTrayIcon,
   TableCellsIcon,
+  ScaleIcon,
 } from '@heroicons/react/24/outline';
 
 export default function HarvestedTanks() {
@@ -1005,6 +1006,7 @@ export default function HarvestedTanks() {
       {selectedTank && (
         <TankDetailModal
           tank={selectedTank}
+          activeFilter={harvestTypeFilter}
           onClose={() => setSelectedTank(null)}
         />
       )}
@@ -1017,12 +1019,140 @@ export default function HarvestedTanks() {
 // ----------------------------------------------------
 // FULL TANK DETAIL MODAL: CLEAN & MINIMAL
 // ----------------------------------------------------
-export function TankDetailModal({ tank, onClose }) {
+export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
   const finalH = tank.harvest_info?.final_harvest || null;
+  const hasFinalData = Boolean(
+    finalH && Object.values(finalH).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
+  );
   const partials = Array.isArray(tank.harvest_info?.partial_harvests)
     ? tank.harvest_info.partial_harvests
     : [];
   const visits = Array.isArray(tank.visits_history) ? tank.visits_history : [];
+  const finalBiomass = finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || null;
+  const finalFeed = finalH?.total_feed || null;
+
+  const finalSection = (hasFinalData || tank.status === 'harvested' || tank.status === 'inactive') ? (
+    <div className="border border-gray-200 rounded-xl p-4 space-y-3 bg-white">
+      <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+        <span className="font-bold text-gray-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+          <ScaleIcon className="w-4 h-4 text-emerald-600" />
+          Final Harvest Metrics
+        </span>
+        {finalH?.date && (
+          <span className="text-[11px] font-mono font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
+            {finalH.date}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-center">
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">DOC</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {finalH?.doc || tank.doc || '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">ABW</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {finalH?.abw ? `${finalH.abw}g` : tank.abw ? `${tank.abw}g` : '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">Biomass</span>
+          <span className="text-sm font-bold text-emerald-700 font-mono truncate block">
+            {finalBiomass ? `${finalBiomass} kg` : '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">Count</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {finalH?.count || '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">Total Feed</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {finalFeed ? `${finalFeed} kg` : '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">FCR</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {finalH?.fcr || tank.fcr || '-'}
+          </span>
+        </div>
+        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
+          <span className="text-[10px] text-gray-400 block font-medium">Survival</span>
+          <span className="text-sm font-bold text-emerald-700 font-mono">
+            {finalH?.survival_rate ? `${finalH.survival_rate}%` : '-'}
+          </span>
+        </div>
+      </div>
+
+      {(finalH?.remarks || tank.remarks) && (
+        <p className="text-[11px] text-gray-600 bg-gray-50 p-2 rounded-lg border border-gray-100">
+          <strong className="text-gray-800">Remarks: </strong>
+          {finalH?.remarks || tank.remarks}
+        </p>
+      )}
+    </div>
+  ) : null;
+
+  const partialSection = partials.length > 0 ? (
+    <div className="border border-amber-200/80 rounded-xl p-4 space-y-3 bg-amber-50/20">
+      <div className="flex items-center justify-between pb-2 border-b border-amber-100">
+        <span className="font-bold text-amber-950 text-xs uppercase tracking-wider">
+          Partial Harvest Logs ({partials.length})
+        </span>
+        <span className="text-[11px] font-mono text-amber-800">
+          {partials
+            .reduce(
+              (sum, p) => sum + (parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0),
+              0
+            )
+            .toLocaleString()}{' '}
+          kg total
+        </span>
+      </div>
+
+      <div className="overflow-x-auto rounded-lg border border-amber-100 bg-white">
+        <table className="min-w-full divide-y divide-gray-100 text-[11px]">
+          <thead className="bg-gray-50/80 text-gray-600 font-semibold">
+            <tr>
+              <th className="px-3 py-1.5 text-left">#</th>
+              <th className="px-3 py-1.5 text-left">Date</th>
+              <th className="px-3 py-1.5 text-left">DOC</th>
+              <th className="px-3 py-1.5 text-left">ABW</th>
+              <th className="px-3 py-1.5 text-left">Biomass</th>
+              <th className="px-3 py-1.5 text-left">Count</th>
+              <th className="px-3 py-1.5 text-left">Remarks / Reason</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {partials.map((p, idx) => {
+              const pBio = p.harvested_biomass || p.harvested_quantity || p.biomass;
+              return (
+                <tr key={idx} className="hover:bg-gray-50">
+                  <td className="px-3 py-1.5 font-mono text-gray-500">{p.harvest_no || idx + 1}</td>
+                  <td className="px-3 py-1.5 font-medium text-gray-900">{p.date || '-'}</td>
+                  <td className="px-3 py-1.5 font-mono">{p.doc || '-'}</td>
+                  <td className="px-3 py-1.5 font-mono">{p.abw ? `${p.abw}g` : '-'}</td>
+                  <td className="px-3 py-1.5 font-bold font-mono text-amber-800">
+                    {pBio ? `${pBio} kg` : '-'}
+                  </td>
+                  <td className="px-3 py-1.5 font-mono">{p.count || '-'}</td>
+                  <td className="px-3 py-1.5 text-gray-500 max-w-[180px] truncate" title={p.reason || p.remarks || ''}>
+                    {p.reason || p.remarks || '-'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 fade-in">
@@ -1126,118 +1256,17 @@ export function TankDetailModal({ tank, onClose }) {
             </div>
           </div>
 
-          {/* Section 2: Final Harvest Performance */}
-          <div className="border border-gray-200 rounded-xl p-4 space-y-3 bg-white">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <span className="font-bold text-gray-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <ScaleIcon className="w-4 h-4 text-emerald-600" />
-                Final Harvest Metrics
-              </span>
-              {finalH?.date && (
-                <span className="text-[11px] font-mono font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                  {finalH.date}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">DOC</span>
-                <span className="text-sm font-bold text-gray-900 font-mono">
-                  {finalH?.doc || tank.doc || '-'}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">ABW</span>
-                <span className="text-sm font-bold text-gray-900 font-mono">
-                  {finalH?.abw ? `${finalH.abw}g` : tank.abw ? `${tank.abw}g` : '-'}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">Biomass</span>
-                <span className="text-sm font-bold text-emerald-700 font-mono truncate block">
-                  {finalH?.total_biomass || finalH?.harvested_biomass
-                    ? `${finalH.total_biomass || finalH.harvested_biomass}kg`
-                    : '-'}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">Count</span>
-                <span className="text-sm font-bold text-gray-900 font-mono">
-                  {finalH?.count || '-'}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">FCR</span>
-                <span className="text-sm font-bold text-gray-900 font-mono">
-                  {finalH?.fcr || tank.fcr || '-'}
-                </span>
-              </div>
-              <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-                <span className="text-[10px] text-gray-400 block font-medium">Survival</span>
-                <span className="text-sm font-bold text-emerald-700 font-mono">
-                  {finalH?.survival_rate ? `${finalH.survival_rate}%` : '-'}
-                </span>
-              </div>
-            </div>
-
-            {(finalH?.remarks || tank.remarks) && (
-              <p className="text-[11px] text-gray-600 bg-gray-50 p-2 rounded-lg border border-gray-100">
-                <strong className="text-gray-800">Remarks: </strong>
-                {finalH?.remarks || tank.remarks}
-              </p>
-            )}
-          </div>
-
-          {/* Section 3: Partial Harvest Logs (if any) */}
-          {partials.length > 0 && (
-            <div className="border border-amber-200/80 rounded-xl p-4 space-y-3 bg-amber-50/20">
-              <div className="flex items-center justify-between pb-2 border-b border-amber-100">
-                <span className="font-bold text-amber-950 text-xs uppercase tracking-wider">
-                  Partial Harvest Logs ({partials.length})
-                </span>
-                <span className="text-[11px] font-mono text-amber-800">
-                  {partials
-                    .reduce(
-                      (sum, p) => sum + (parseFloat(p.harvested_biomass || p.biomass || 0) || 0),
-                      0
-                    )
-                    .toLocaleString()}{' '}
-                  kg total
-                </span>
-              </div>
-
-              <div className="overflow-x-auto rounded-lg border border-amber-100 bg-white">
-                <table className="min-w-full divide-y divide-gray-100 text-[11px]">
-                  <thead className="bg-gray-50/80 text-gray-600 font-semibold">
-                    <tr>
-                      <th className="px-3 py-1.5 text-left">Date</th>
-                      <th className="px-3 py-1.5 text-left">DOC</th>
-                      <th className="px-3 py-1.5 text-left">ABW</th>
-                      <th className="px-3 py-1.5 text-left">Biomass</th>
-                      <th className="px-3 py-1.5 text-left">Count</th>
-                      <th className="px-3 py-1.5 text-left">Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {partials.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-gray-50">
-                        <td className="px-3 py-1.5 font-medium text-gray-900">{p.date || '-'}</td>
-                        <td className="px-3 py-1.5 font-mono">{p.doc || '-'}</td>
-                        <td className="px-3 py-1.5 font-mono">{p.abw ? `${p.abw}g` : '-'}</td>
-                        <td className="px-3 py-1.5 font-bold font-mono text-amber-800">
-                          {p.harvested_biomass || p.biomass ? `${p.harvested_biomass || p.biomass}kg` : '-'}
-                        </td>
-                        <td className="px-3 py-1.5 font-mono">{p.count || '-'}</td>
-                        <td className="px-3 py-1.5 text-gray-500 truncate max-w-[150px]">
-                          {p.reason || '-'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          {/* Harvest Sections (Partial first when viewing Partial filter) */}
+          {activeFilter === 'partial' ? (
+            <>
+              {partialSection}
+              {finalSection}
+            </>
+          ) : (
+            <>
+              {finalSection}
+              {partialSection}
+            </>
           )}
 
           {/* Section 4: Water Quality & Visit History */}
