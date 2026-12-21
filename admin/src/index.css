@@ -347,13 +347,12 @@
 .fade-in { animation: liquidIn 300ms var(--ease-liquid) backwards; }
 .admin-page-flow { animation: liquidPageFlow 320ms var(--ease-fluid) backwards; }
 .liquid-backdrop {
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   animation: liquidFade 220ms var(--ease-fluid) backwards;
 }
-.liquid-modal { animation: liquidModalIn 320ms var(--ease-liquid) backwards; }
-
 .liquid-modal {
-  animation: liquidModalIn 320ms var(--ease-liquid) both;
+  animation: liquidModalIn 320ms var(--ease-liquid) backwards;
 }
 
 .liquid-stagger>* {
@@ -522,6 +521,7 @@
   font-size: 10px !important;
   color: #64748b !important;
   background: rgba(255, 255, 255, 0.7) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
   backdrop-filter: blur(4px) !important;
   border-radius: 6px 0 0 0 !important;
   padding: 1px 6px !important;
