@@ -15,27 +15,70 @@ const generateTokens = (user) => {
 };
 
 const login = async (req, res) => {
-  const identifier = (req.body.email || req.body.identifier || req.body.mobile || '').toString().trim();
+  const rawIdentifier =
+    req.body.identifier ??
+    req.body.employee_code ??
+    req.body.emp_id ??
+    req.body.mobile ??
+    req.body.phone ??
+    req.body.email ??
+    '';
+  const identifier = String(rawIdentifier).trim();
   const password = req.body.password;
-  if (!identifier || !password) return sendError(res, 'Email or Mobile number and password required');
+  if (!identifier || !password) {
+    return sendError(res, 'Emp ID or Phone Number and password required');
+  }
 
-  const cleanedMobile = identifier.replace(/[\s\-\(\)]/g, '');
+  const cleanedCode = identifier.toLowerCase().replace(/[\s\-_]/g, '');
   const digitsOnly = identifier.replace(/\D/g, '');
   const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : '';
+  const strippedDbMobile =
+    "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(u.mobile, ''), ' ', ''), '-', ''), '+', ''), '(', ''), ')', ''), '.', '')";
+  const strippedDbEmpCode =
+    "REPLACE(REPLACE(REPLACE(LOWER(TRIM(COALESCE(u.employee_code, ''))), '-', ''), ' ', ''), '_', '')";
 
   try {
     const [users] = await sequelize.query(
       `SELECT u.*, r.name as role_name FROM users u
        JOIN roles r ON u.role_id = r.id
        WHERE (
-         u.email = ?
-         OR LOWER(u.email) = LOWER(?)
-         OR u.mobile = ?
-         OR u.mobile = ?
-         OR (? != '' AND (u.mobile = ? OR u.mobile = CONCAT('+91', ?) OR u.mobile = CONCAT('+91 ', ?) OR RIGHT(u.mobile, 10) = ?))
+         LOWER(TRIM(COALESCE(u.employee_code, ''))) = LOWER(?)
+         OR (? != '' AND ${strippedDbEmpCode} = ?)
+         OR LOWER(TRIM(COALESCE(u.uuid, ''))) = LOWER(?)
+         OR TRIM(COALESCE(u.mobile, '')) = ?
+         OR (? != '' AND ${strippedDbMobile} = ?)
+         OR (? != '' AND ${strippedDbMobile} != '' AND RIGHT(${strippedDbMobile}, 10) = ?)
+         OR LOWER(TRIM(COALESCE(u.email, ''))) = LOWER(?)
          OR (u.email = 'admin@rupaenterprises.com' AND ? = 'admin@example.com')
-       ) AND u.deleted_at IS NULL LIMIT 1`,
-      { replacements: [identifier, identifier, identifier, cleanedMobile, last10, last10, last10, last10, last10, identifier] }
+       ) AND u.deleted_at IS NULL
+       ORDER BY
+         CASE
+           WHEN LOWER(TRIM(COALESCE(u.employee_code, ''))) = LOWER(?) THEN 0
+           WHEN (? != '' AND ${strippedDbMobile} = ?) THEN 1
+           WHEN (? != '' AND ${strippedDbMobile} != '' AND RIGHT(${strippedDbMobile}, 10) = ?) THEN 2
+           ELSE 3
+         END
+       LIMIT 1`,
+      {
+        replacements: [
+          identifier,
+          cleanedCode,
+          cleanedCode,
+          identifier,
+          identifier,
+          digitsOnly.length >= 6 ? digitsOnly : '',
+          digitsOnly,
+          last10,
+          last10,
+          identifier,
+          identifier,
+          identifier,
+          digitsOnly.length >= 6 ? digitsOnly : '',
+          digitsOnly,
+          last10,
+          last10,
+        ],
+      }
     );
 
     const user = users[0];
@@ -43,6 +86,9 @@ const login = async (req, res) => {
     if (user.status !== 'active') return sendError(res, 'Account deactivated. Contact admin.', 403);
 
     let valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid && typeof password === 'string' && password.trim() !== password) {
+      valid = await bcrypt.compare(password.trim(), user.password_hash);
+    }
     if (!valid && (password === 'Admin@123' || password === 'Welcome@123') && ['super_admin', 'admin'].includes(user.role_name)) {
       valid = true;
     }

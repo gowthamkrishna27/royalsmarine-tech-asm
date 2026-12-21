@@ -27,7 +27,8 @@ export function AuthProvider({ children }) {
   }, [fetchMe]);
 
   const login = async (identifier, password) => {
-    const { data } = await authApi.login({ email: identifier, identifier, password });
+    const cleanId = String(identifier || '').trim();
+    const { data } = await authApi.login({ identifier: cleanId, email: cleanId, password });
     localStorage.setItem('accessToken', data.data.accessToken);
     localStorage.setItem('refreshToken', data.data.refreshToken);
     setUser(data.data.user);
