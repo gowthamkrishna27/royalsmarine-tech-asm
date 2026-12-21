@@ -286,7 +286,7 @@ export default function ClientDetail() {
                             ? Math.max(0, Number(baseDoc) + Math.max(0, Math.floor((Date.now() - new Date(docDate).getTime()) / 86400000)))
                             : baseDoc);
                         const docDisplay = (computedDoc != null && computedDoc !== '' && !Number.isNaN(Number(computedDoc))) ? `${Number(computedDoc)} d` : null;
-                        const tankStatus = p.status || 'active';
+                        const tankStatus = (p.has_final_harvest || p.status === 'harvested') ? 'harvested' : (p.status || 'active');
                         const statusLabel = tankStatus.charAt(0).toUpperCase() + tankStatus.slice(1);
                         const statusClass = tankStatus === 'active' ? 'text-gray-800' : tankStatus === 'harvested' ? 'text-amber-700' : 'text-gray-400';
 
@@ -344,7 +344,7 @@ export default function ClientDetail() {
                         ? Math.max(0, Number(baseDoc) + Math.max(0, Math.floor((Date.now() - new Date(docDate).getTime()) / 86400000)))
                         : baseDoc);
                     const docDisplay = (computedDoc != null && computedDoc !== '' && !Number.isNaN(Number(computedDoc))) ? `${Number(computedDoc)} d` : null;
-                    const tankStatus = p.status || 'active';
+                    const tankStatus = (p.has_final_harvest || p.status === 'harvested') ? 'harvested' : (p.status || 'active');
                     const statusLabel = tankStatus.charAt(0).toUpperCase() + tankStatus.slice(1);
                     const statusClass = tankStatus === 'active' ? 'text-gray-700' : tankStatus === 'harvested' ? 'text-amber-700' : 'text-gray-400';
                     return (

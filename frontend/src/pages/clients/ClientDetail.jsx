@@ -265,9 +265,14 @@ export default function ClientDetail() {
                           </span>
                         )}
                       </div>
-                      <Badge color={p.status === 'active' ? 'green' : (p.status === 'harvested' ? 'yellow' : 'gray')}>
-                        {p.status || 'Active'}
-                      </Badge>
+                      {(() => {
+                        const displayStatus = (p.has_final_harvest || p.status === 'harvested') ? 'harvested' : (p.status || 'active');
+                        return (
+                          <Badge color={displayStatus === 'active' ? 'green' : (displayStatus === 'harvested' ? 'yellow' : 'gray')}>
+                            {displayStatus}
+                          </Badge>
+                        );
+                      })()}
                     </div>
 
                     {/* Detailed Attributes */}

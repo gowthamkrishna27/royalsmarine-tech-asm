@@ -741,12 +741,23 @@ const getClient = async (req, res) => {
         const allPartials = [];
         let maxCumulativeFeed = 0;
         let sumDailyFeed = 0;
+        let hasFinalHarvest = pond.status === 'harvested';
 
         for (const v of visits) {
           let hd = v.harvest_details;
           let fd = v.feeding_details;
           if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch(e){} }
           if (typeof fd === 'string') { try { fd = JSON.parse(fd); } catch(e){} }
+
+          if (v.meeting_type === 'final_harvest') {
+            hasFinalHarvest = true;
+          }
+          if (hd && typeof hd === 'object' && hd.final_harvest && typeof hd.final_harvest === 'object') {
+            const hasFinalData = Object.values(hd.final_harvest).some(
+              val => val !== null && val !== undefined && String(val).trim() !== ''
+            );
+            if (hasFinalData) hasFinalHarvest = true;
+          }
 
           if (fd && typeof fd === 'object') {
             const rawCum = String(fd.cumulative_feed ?? fd.total_feed ?? '').replace(/,/g, '');
@@ -817,6 +828,14 @@ const getClient = async (req, res) => {
         pond.partial_harvests = uniquePartials;
         pond.total_feed = calculatedTotalFeed;
         pond.cumulative_feed = calculatedTotalFeed;
+        pond.has_final_harvest = hasFinalHarvest;
+        if (hasFinalHarvest && pond.status === 'active') {
+          pond.status = 'inactive';
+          sequelize.query(
+            `UPDATE ponds SET status = 'inactive', updated_at = NOW() WHERE id = ? AND status = 'active' AND deleted_at IS NULL`,
+            { replacements: [pond.id] }
+          ).catch(() => {});
+        }
       }
     }
 
@@ -1185,6 +1204,59 @@ const getClientProfile = async (req, res) => {
          ORDER BY p.id ASC`,
         { replacements: [req.params.id, ...pondReplacements, ...pondScope.replacements] }
       );
+      for (const pond of ponds) {
+        let hasFinalHarvest = pond.status === 'harvested';
+        const pondTank = pond.tank_number ? String(pond.tank_number).trim() : '';
+        const pondName = pond.pond_name ? String(pond.pond_name).trim() : '';
+        const pondIdStr = String(pond.id);
+        const cleanVariants = Array.from(new Set([
+          pondTank, pondName, pondIdStr,
+          pondTank ? `Tank ${pondTank}` : '',
+          pondTank ? `Tank-${pondTank}` : '',
+        ].filter(Boolean)));
+
+        const [pondVisits] = await sequelize.query(
+          `SELECT meeting_type, harvest_details
+           FROM visits
+           WHERE deleted_at IS NULL
+             AND (
+               tank_id = ?
+               OR (
+                 client_id = ?
+                 AND (
+                   tank_id = ?
+                   ${cleanVariants.length ? `OR tank_number IN (${cleanVariants.map(() => '?').join(', ')})` : ''}
+                 )
+               )
+             )`,
+          { replacements: [pond.id, clientId, pond.id, ...cleanVariants] }
+        );
+        for (const v of pondVisits) {
+          if (v.meeting_type === 'final_harvest') {
+            hasFinalHarvest = true;
+            break;
+          }
+          let hd = v.harvest_details;
+          if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch (e) {} }
+          if (hd && typeof hd === 'object' && hd.final_harvest && typeof hd.final_harvest === 'object') {
+            const hasFinalData = Object.values(hd.final_harvest).some(
+              val => val !== null && val !== undefined && String(val).trim() !== ''
+            );
+            if (hasFinalData) {
+              hasFinalHarvest = true;
+              break;
+            }
+          }
+        }
+        pond.has_final_harvest = hasFinalHarvest;
+        if (hasFinalHarvest && pond.status === 'active') {
+          pond.status = 'inactive';
+          sequelize.query(
+            `UPDATE ponds SET status = 'inactive', updated_at = NOW() WHERE id = ? AND status = 'active' AND deleted_at IS NULL`,
+            { replacements: [pond.id] }
+          ).catch(() => {});
+        }
+      }
     } catch (pondErr) {
       console.error('getClientProfile ponds lookup failed:', pondErr);
       ponds = [];
@@ -1752,12 +1824,17 @@ const listHarvestedTanks = async (req, res) => {
           OR p.status = 'inactive'
           OR EXISTS (
             SELECT 1 FROM visits v
-            WHERE (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
+            WHERE (v.tank_id = p.id OR (v.client_id = COALESCE(p.client_id, p.farmer_id) AND (v.tank_number = p.tank_number OR v.tank_number = p.pond_name)))
               AND v.deleted_at IS NULL
-              AND v.harvest_details IS NOT NULL
-              AND v.harvest_details != ''
-              AND v.harvest_details != '{}'
-              AND v.harvest_details != 'null'
+              AND (
+                v.meeting_type IN ('final_harvest', 'partial_harvest', 'harvest_details')
+                OR (
+                  v.harvest_details IS NOT NULL
+                  AND v.harvest_details != ''
+                  AND v.harvest_details != '{}'
+                  AND v.harvest_details != 'null'
+                )
+              )
           )
         )
         ${scopingClause}
@@ -1846,7 +1923,7 @@ const listHarvestedTanks = async (req, res) => {
       }
 
       const hasPartial = allPartialHarvests.length > 0;
-      const hasFinal = !!finalHarvest || tank.status === 'harvested';
+      const hasFinal = !!finalHarvest || tank.status === 'harvested' || tank.status === 'inactive' || parsedVisits.some(v => v.meeting_type === 'final_harvest');
 
       tank.harvest_info = {
         final_harvest: finalHarvest,
