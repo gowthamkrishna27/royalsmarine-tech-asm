@@ -192,6 +192,10 @@ const createVisit = async (req, res) => {
     tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details,
   } = req.body;
 
+  if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
+    return sendError(res, 'Selecting a tank is mandatory when logging a new visit', 400);
+  }
+
   try {
     if (req.user.role === 'sales_executive') {
       const [c] = await sequelize.query(

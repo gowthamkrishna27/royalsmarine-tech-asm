@@ -828,12 +828,12 @@ export default function VisitForm() {
                 {errors.client_id && <p className="form-error">{errors.client_id.message}</p>}
               </div>
               <div>
-                <label className="label text-[11px] mb-1">Tank / Pond</label>
+                <label className="label text-[11px] mb-1">Tank / Pond <span className="text-red-500">*</span></label>
                 <select
-                  {...register('tank_number')}
+                  {...register('tank_number', { required: 'Tank / Pond selection is required' })}
                   onChange={(e) => handleTankSelection(e.target.value)}
                   disabled={!clientId}
-                  className="input text-xs py-1"
+                  className={`input text-xs py-1 ${errors.tank_number ? 'input-error' : ''}`}
                 >
                   <option value="">
                     {!clientId
@@ -850,6 +850,7 @@ export default function VisitForm() {
                     </option>
                   ))}
                 </select>
+                {errors.tank_number && <p className="form-error">{errors.tank_number.message}</p>}
               </div>
             </div>
 
