@@ -768,15 +768,25 @@ export default function VisitForm() {
     };
 
     try {
-      queryClient.invalidateQueries({ queryKey: ['client'] });
-      queryClient.invalidateQueries({ queryKey: ['clients-list'] });
-      queryClient.invalidateQueries({ queryKey: ['visits'] });
-
       if (isEdit) {
         await visitApi.update(id, payload);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['client'] }),
+          queryClient.invalidateQueries({ queryKey: ['clients-list'] }),
+          queryClient.invalidateQueries({ queryKey: ['visits'] }),
+          queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+          queryClient.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+        ]);
         toast.success('Visit updated successfully');
       } else {
         const res = await visitApi.create(payload);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['client'] }),
+          queryClient.invalidateQueries({ queryKey: ['clients-list'] }),
+          queryClient.invalidateQueries({ queryKey: ['visits'] }),
+          queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+          queryClient.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+        ]);
         toast.success('Visit logged successfully');
         navigate(`/visits/${res.data.data.id}`);
         return;

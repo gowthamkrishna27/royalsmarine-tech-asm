@@ -7,6 +7,37 @@ const { log } = require('../utils/audit');
 
 const VISIT_EDIT_WINDOW_SECONDS = 5 * 60; // Visits can only be updated within 5 minutes of submission
 
+/**
+ * Returns true if the visit represents or includes a completed final harvest.
+ */
+const hasFinalHarvest = (meetingType, harvestDetails) => {
+  if (meetingType === 'final_harvest') return true;
+  const finalH = harvestDetails?.final_harvest;
+  if (!finalH || typeof finalH !== 'object') return false;
+  return Object.values(finalH).some(
+    val => val !== null && val !== undefined && String(val).trim() !== ''
+  );
+};
+
+/**
+ * Marks the referenced tank inactive in ponds when final harvest is completed.
+ */
+const markTankInactiveOnFinalHarvest = async ({ meetingType, harvestDetails, tankId, clientId, tankNumber, transaction }) => {
+  if (!hasFinalHarvest(meetingType, harvestDetails)) return;
+  if (tankId) {
+    await sequelize.query(
+      `UPDATE ponds SET status = 'inactive', updated_at = NOW() WHERE id = ? AND deleted_at IS NULL`,
+      { replacements: [tankId], transaction }
+    );
+  } else if (clientId && tankNumber) {
+    await sequelize.query(
+      `UPDATE ponds SET status = 'inactive', updated_at = NOW()
+       WHERE client_id = ? AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL`,
+      { replacements: [clientId, tankNumber, tankNumber], transaction }
+    );
+  }
+};
+
 const getVisitCols = async () => {
   const [cols] = await sequelize.query(
     `SELECT COLUMN_NAME FROM information_schema.columns WHERE TABLE_NAME = 'visits' AND TABLE_SCHEMA = DATABASE()`
@@ -309,6 +340,15 @@ const createVisit = async (req, res) => {
       }
     }
 
+    await markTankInactiveOnFinalHarvest({
+      meetingType: meeting_type,
+      harvestDetails: harvest_details,
+      tankId: tank_id,
+      clientId: client_id,
+      tankNumber: tank_number,
+      transaction: t,
+    });
+
     await t.commit();
 
     await log({ action: 'VISIT_SUBMITTED', module: 'visits', recordId: visitId, performedBy: req.user.id, req });
@@ -568,6 +608,25 @@ const updateVisit = async (req, res) => {
         `UPDATE visits SET ${setParts.join(', ')} WHERE id=?`,
         { replacements, transaction: t }
       );
+
+      let effectiveHarvest = harvest_details;
+      if (effectiveHarvest === undefined && visit.harvest_details) {
+        try {
+          effectiveHarvest = typeof visit.harvest_details === 'string'
+            ? JSON.parse(visit.harvest_details)
+            : visit.harvest_details;
+        } catch {
+          effectiveHarvest = null;
+        }
+      }
+      await markTankInactiveOnFinalHarvest({
+        meetingType: meeting_type || visit.meeting_type,
+        harvestDetails: effectiveHarvest,
+        tankId: tank_id || visit.tank_id,
+        clientId: visit.client_id,
+        tankNumber: tank_number || visit.tank_number,
+        transaction: t,
+      });
 
       await t.commit();
     } catch (updateErr) {
