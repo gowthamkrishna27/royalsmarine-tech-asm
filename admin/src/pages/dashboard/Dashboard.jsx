@@ -1043,6 +1043,11 @@ function ManagerDashboard({ data }) {
 }
 
 
+const fmtSeedNumber = (val) => {
+  if (val === null || val === undefined || isNaN(val)) return '0';
+  return Number(val).toLocaleString();
+};
+
 function ManagementDashboard({ data }) {
   const [showHarvestedModal, setShowHarvestedModal] = useState(false);
 
@@ -1053,6 +1058,13 @@ function ManagementDashboard({ data }) {
     staleTime: 60000,
   });
 
+  const { data: seedData } = useQuery({
+    queryKey: ['seed-tanks-data', ''],
+    queryFn: () => clientService.getSeedTanks().then((r) => r.data.data || {}),
+    staleTime: 60000,
+  });
+  const seedSummary = seedData?.summary || {};
+
   const techExecs = (users || []).filter((u) => u.role === 'sales_executive' && u.status === 'active');
   const areaManagers = (users || []).filter((u) => u.role === 'sales_manager' && u.status === 'active');
 
@@ -1060,33 +1072,27 @@ function ManagementDashboard({ data }) {
 
   return (
     <div className="fade-in space-y-4">
-      {/* Top right corner action above KPI cards */}
+      {/* Minimal top right Seed Tracker link */}
       <div className="flex items-center justify-end">
         <Link
           to="/seed-tracker"
-          title="Total Seed Tracker"
-          className="group inline-flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/90 shadow-xs transition active:scale-95 shrink-0"
+          title="Open Seed Tracker"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 transition active:scale-95 shrink-0"
         >
-          {/* Subtle blinking / pulsing dot */}
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-          <CircleStackIcon className="w-3.5 h-3.5 text-emerald-600 transition-transform group-hover:scale-110" />
           <span>Seed Tracker</span>
+          <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 text-gray-400" />
         </Link>
       </div>
 
       {/* Minimal Stat Cards Grid (Clean 3-column rows) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Row 1: Area Managers, Field Executives, Dealers (Light Blue) */}
+        {/* Row 1: Area Managers, Field Executives, Dealers */}
         <StatCard
           label="Area Managers"
           value={areaManagers.length}
           icon={UsersIcon}
           color="purple"
           to="/users?role=sales_manager"
-          bg="light-blue"
         />
         <StatCard
           label="Field Executives"
@@ -1094,7 +1100,6 @@ function ManagementDashboard({ data }) {
           icon={UsersIcon}
           color="indigo"
           to="/users?role=sales_executive"
-          bg="light-blue"
         />
         <StatCard
           label="Dealers"
@@ -1102,17 +1107,15 @@ function ManagementDashboard({ data }) {
           icon={BuildingStorefrontIcon}
           color="blue"
           to="/dealers"
-          bg="light-blue"
         />
 
-        {/* Rows 2 + 3: Submissions, Farmers, Tanks (Mint Green) */}
+        {/* Rows 2 + 3: Submissions, Farmers, Tanks */}
         <StatCard
           label="Total Submissions"
           value={data.total_submissions ?? 0}
           icon={DocumentTextIcon}
           color="emerald"
           to="/visits"
-          bg="mint-green"
         />
         <StatCard
           label="Total Farmers"
@@ -1120,7 +1123,6 @@ function ManagementDashboard({ data }) {
           icon={BuildingOfficeIcon}
           color="blue"
           to="/clients"
-          bg="mint-green"
         />
         <StatCard
           label="Active Farmers"
@@ -1128,7 +1130,6 @@ function ManagementDashboard({ data }) {
           icon={CheckCircleIcon}
           color="emerald"
           to="/clients?status=active"
-          bg="mint-green"
         />
         <StatCard
           label="Inactive Farmers"
@@ -1136,7 +1137,6 @@ function ManagementDashboard({ data }) {
           icon={XCircleIcon}
           color="gray"
           to="/clients?status=inactive"
-          bg="mint-green"
         />
         <StatCard
           label="Total Tanks"
@@ -1144,7 +1144,6 @@ function ManagementDashboard({ data }) {
           icon={CircleStackIcon}
           color="indigo"
           to="/clients"
-          bg="mint-green"
         />
         <StatCard
           label="Active Tanks"
@@ -1152,17 +1151,15 @@ function ManagementDashboard({ data }) {
           icon={CheckCircleIcon}
           color="emerald"
           to="/clients"
-          bg="mint-green"
         />
 
-        {/* Row 4: Harvested Tanks, Due Follow-ups, Forcely Closed Farmer (Soft Orange) */}
+        {/* Row 4: Harvested Tanks, Due Follow-ups, Forcely Closed Farmer */}
         <StatCard
           label="Harvested Tanks"
           value={data.harvested_tanks ?? data.inactive_tanks ?? 0}
           icon={ArchiveBoxArrowDownIcon}
           color="amber"
           to="/harvested-tanks"
-          bg="soft-orange"
         />
         <StatCard
           label="Due Follow-ups"
@@ -1170,7 +1167,6 @@ function ManagementDashboard({ data }) {
           icon={ClockIcon}
           color="amber"
           to="/followups"
-          bg="soft-orange"
         />
         <StatCard
           label="Forcely Closed Farmer"
@@ -1178,8 +1174,53 @@ function ManagementDashboard({ data }) {
           icon={NoSymbolIcon}
           color="amber"
           to="/clients?status=forcely_closed"
-          bg="soft-orange"
         />
+      </div>
+
+      {/* Seed Tracker Minimal Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <Link
+          to="/seed-tracker"
+          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+        >
+          <span className="text-xs font-medium text-gray-500">Stocked Seed</span>
+          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+            {fmtSeedNumber(seedSummary.total_initial_seed)}
+          </p>
+        </Link>
+
+        <Link
+          to="/seed-tracker"
+          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+        >
+          <span className="text-xs font-medium text-gray-500">Active Seed</span>
+          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+            {fmtSeedNumber(seedSummary.total_current_seed)}
+          </p>
+        </Link>
+
+        <Link
+          to="/seed-tracker"
+          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+        >
+          <span className="text-xs font-medium text-gray-500">Reduced Seed</span>
+          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+            {fmtSeedNumber(seedSummary.total_reduced_seed)}
+          </p>
+        </Link>
+
+        <Link
+          to="/seed-tracker"
+          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+        >
+          <span className="text-xs font-medium text-gray-500">Active Tanks</span>
+          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+            {seedSummary.active_tanks ?? 0}
+            <span className="text-xs font-normal text-gray-400 ml-1">
+              / {seedSummary.total_tanks ?? 0}
+            </span>
+          </p>
+        </Link>
       </div>
 
       {/* Harvested Tanks Modal with Partial & Final Filters */}

@@ -34,8 +34,9 @@ async function ensureFollowupCols() {
 let lastWeeklySyncTime = 0;
 /**
  * Automatically syncs mandatory weekly water tests for every farmer's active tanks.
+ * - On each new week, resets any previous weeks' uncompleted follow-ups to zero
+ *   unless they were created by an Admin or ASM.
  * - Current week: If no test has been performed yet, a follow-up task is placed in "Dues".
- * - Previous week: If a week was skipped without performing a test, the follow-up task is in "Overdues".
  */
 async function syncWeeklyTankTests(force = false) {
   const now = Date.now();
@@ -50,17 +51,37 @@ async function syncWeeklyTankTests(force = false) {
       SELECT 
         CURDATE() as today,
         DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY) as current_week_start,
-        DATE_SUB(CURDATE(), INTERVAL (WEEKDAY(CURDATE()) + 7) DAY) as prev_week_start,
-        YEARWEEK(CURDATE(), 1) as current_yw,
-        YEARWEEK(DATE_SUB(CURDATE(), INTERVAL 7 DAY), 1) as prev_yw
+        YEARWEEK(CURDATE(), 1) as current_yw
     `);
 
     if (!dates) return;
-    const { current_week_start, prev_week_start, current_yw, prev_yw } = dates;
+    const { current_week_start, current_yw } = dates;
     const currentWeekKey = String(current_yw);
-    const prevWeekKey = String(prev_yw);
 
-    // 2. Fetch all active ponds with client details
+    // Reset previous weeks' pending/overdue follow-ups to zero every week,
+    // preserving follow-ups created by Admin (super_admin, admin) or ASM (sales_manager).
+    await sequelize.query(
+      `UPDATE followups f
+       SET f.deleted_at = NOW(), f.updated_at = NOW()
+       WHERE f.deleted_at IS NULL
+         AND f.status IN ('pending', 'overdue')
+         AND (
+           (f.test_week IS NOT NULL AND f.test_week != ?)
+           OR (f.test_week IS NULL AND f.followup_date < ?)
+         )
+         AND (
+           f.created_by IS NULL
+           OR f.created_by NOT IN (
+             SELECT u.id FROM users u
+             JOIN roles r ON u.role_id = r.id
+             WHERE r.name IN ('super_admin', 'admin', 'sales_manager')
+               AND u.deleted_at IS NULL
+           )
+         )`,
+      { replacements: [currentWeekKey, current_week_start] }
+    );
+
+    // 2. Fetch all active ponds with client & per-tank assignment details
     const [ponds] = await sequelize.query(`
       SELECT 
         p.id as pond_id,
@@ -69,10 +90,11 @@ async function syncWeeklyTankTests(force = false) {
         p.created_by as pond_created_by,
         c.id as client_id,
         c.company_name,
-        c.assigned_salesperson_id,
-        c.assigned_manager_id
+        COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) as assigned_salesperson_id,
+        COALESCE(p.assigned_manager_id, p_sp.manager_id, c.assigned_manager_id) as assigned_manager_id
       FROM ponds p
       JOIN clients c ON p.client_id = c.id
+      LEFT JOIN users p_sp ON p.assigned_salesperson_id = p_sp.id AND p_sp.status = 'active' AND p_sp.deleted_at IS NULL
       WHERE c.deleted_at IS NULL
         AND p.deleted_at IS NULL
         AND (p.status = 'active' OR p.status IS NULL)
@@ -139,62 +161,14 @@ async function syncWeeklyTankTests(force = false) {
           });
         } else if (currentFollowup.status !== 'pending' && currentFollowup.status !== 'completed') {
           await sequelize.query(`
-            UPDATE followups SET status = 'pending', followup_date = ?, updated_at = NOW()
+            UPDATE followups SET status = 'pending', assigned_salesperson_id = ?, followup_date = ?, updated_at = NOW()
             WHERE id = ?
-          `, { replacements: [current_week_start, currentFollowup.id] });
-        }
-      }
-
-      // --- B. Previous Week Test (Skipped Week -> In "Overdues") ---
-      const [[prevVisit]] = await sequelize.query(`
-        SELECT id FROM visits 
-        WHERE tank_id = ? 
-          AND visit_date >= ? AND visit_date < ?
-          AND (meeting_type = 'water_quality' OR water_quality IS NOT NULL)
-          AND deleted_at IS NULL
-        LIMIT 1
-      `, { replacements: [pond.pond_id, prev_week_start, current_week_start] });
-
-      const [[prevFollowup]] = await sequelize.query(`
-        SELECT id, status FROM followups
-        WHERE tank_id = ? AND test_week = ? AND deleted_at IS NULL
-        LIMIT 1
-      `, { replacements: [pond.pond_id, prevWeekKey] });
-
-      if (prevVisit || (prevFollowup && prevFollowup.status === 'completed')) {
-        if (prevFollowup && prevFollowup.status !== 'completed') {
+          `, { replacements: [assignedExecId, current_week_start, currentFollowup.id] });
+        } else if (currentFollowup.status === 'pending') {
           await sequelize.query(`
-            UPDATE followups 
-            SET status = 'completed', completed_date = NOW(), updated_at = NOW()
-            WHERE id = ?
-          `, { replacements: [prevFollowup.id] });
-        }
-      } else {
-        // Previous week was SKIPPED without a test -> must be in Overdues
-        if (!prevFollowup) {
-          const uuid = uuidv4();
-          await sequelize.query(`
-            INSERT INTO followups (
-              uuid, title, client_id, tank_id, assigned_salesperson_id,
-              followup_date, followup_time, priority, status, test_required, test_week, remarks
-            ) VALUES (?, ?, ?, ?, ?, ?, '09:00:00', 'high', 'overdue', 1, ?, ?)
-          `, {
-            replacements: [
-              uuid,
-              'Weekly Water Test - ' + tankLabel,
-              pond.client_id,
-              pond.pond_id,
-              assignedExecId,
-              prev_week_start,
-              prevWeekKey,
-              'Weekly water quality test for ' + pond.company_name + ' (' + tankLabel + ')'
-            ]
-          });
-        } else if (prevFollowup.status !== 'overdue' && prevFollowup.status !== 'completed') {
-          await sequelize.query(`
-            UPDATE followups SET status = 'overdue', followup_date = ?, updated_at = NOW()
-            WHERE id = ?
-          `, { replacements: [prev_week_start, prevFollowup.id] });
+            UPDATE followups SET assigned_salesperson_id = ?, updated_at = NOW()
+            WHERE id = ? AND (assigned_salesperson_id IS NULL OR assigned_salesperson_id != ?)
+          `, { replacements: [assignedExecId, currentFollowup.id, assignedExecId] });
         }
       }
     }
@@ -399,7 +373,11 @@ const createFollowup = async (req, res) => {
       { replacements: [client_id] }
     );
     if (!c[0]) return sendError(res, 'Farmer not found', 404);
-    const isAssigned = Number(c[0].assigned_salesperson_id) === Number(req.user.id);
+    const [pRow] = await sequelize.query(
+      'SELECT id FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND assigned_salesperson_id = ? AND deleted_at IS NULL LIMIT 1',
+      { replacements: [client_id, client_id, req.user.id] }
+    );
+    const isAssigned = Number(c[0].assigned_salesperson_id) === Number(req.user.id) || Boolean(pRow[0]);
     const isUnassignedCreator = !c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id);
     if (!isAssigned && !isUnassignedCreator) {
       return sendError(res, 'Access denied: You can only create follow-ups for your assigned farmers', 403);

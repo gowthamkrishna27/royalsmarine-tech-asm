@@ -185,6 +185,18 @@ app.listen(PORT, async () => {
         await sequelize.query('ALTER TABLE ponds ADD COLUMN doc_date DATE NULL;');
         logger.info('Added doc_date column to ponds table.');
       }
+      if (!colNames.includes('location')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN location VARCHAR(150) NULL;');
+        logger.info('Added location column to ponds table.');
+      }
+      if (!colNames.includes('assigned_salesperson_id')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_salesperson_id INT NULL;');
+        logger.info('Added assigned_salesperson_id column to ponds table.');
+      }
+      if (!colNames.includes('assigned_manager_id')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_manager_id INT NULL;');
+        logger.info('Added assigned_manager_id column to ponds table.');
+      }
     } catch (colErr) {
       logger.warn('Ponds column verify note: ' + colErr.message);
     }

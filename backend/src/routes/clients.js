@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const {
-  listClients, createClient, getClient, updateClient, getClientProfile, exportClients, importClients,
+  listClients, lookupClients, createClient, getClient, updateClient, getClientProfile, exportClients, importClients,
   listPonds, createPond, updatePond, deletePond, getMapLocations, listHarvestedTanks, listFcrTanks, exportFcrTanks, listDealers, listCountTanks, exportCountTanks, listSeedTanks, exportSeedTanks,
 } = require('../controllers/clientController');
 const { authenticate, authorize } = require('../middleware/auth');
@@ -10,6 +10,7 @@ const noViewer = ['super_admin', 'admin', 'sales_manager', 'sales_executive', 'b
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 router.get('/export', authenticate, exportClients);
+router.get('/lookup', authenticate, lookupClients);
 router.get('/map-locations', authenticate, getMapLocations);
 router.get('/harvested-tanks', authenticate, listHarvestedTanks);
 router.get('/fcr-tanks', authenticate, listFcrTanks);

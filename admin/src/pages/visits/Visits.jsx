@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { visitApi } from '../../services/api';
@@ -9,12 +9,14 @@ import EmptyState from '../../components/common/EmptyState';
 import { MapPinIcon, ArrowDownTrayIcon, CalendarDaysIcon, XMarkIcon, FunnelIcon } from '@heroicons/react/24/outline';
 import { MEETING_TYPES } from '../../constants';
 import { downloadBlob } from '../../hooks/useApi';
+import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 import toast from 'react-hot-toast';
 
 const EXCLUDED_MEETING_TYPES = new Set(['cold_call', 'order_discussion']);
 const VISIT_MEETING_TYPES = MEETING_TYPES.filter((m) => !EXCLUDED_MEETING_TYPES.has(m.value));
 
 export default function Visits() {
+  const limit = useViewportPageSize({ headerOffset: 300, rowHeight: 44, mobileHeaderOffset: 340, mobileRowHeight: 92, min: 5, max: 20 });
   const [page, setPage] = useState(1);
   const [region, setRegion] = useState('');
   const [asmId, setAsmId] = useState('');
@@ -69,7 +71,10 @@ export default function Visits() {
   const farmerOptions = useMemo(() => {
     let list = filterMeta?.farmers || [];
     if (techId) {
-      list = list.filter((f) => String(f.assigned_salesperson_id) === String(techId));
+      list = list.filter((f) =>
+        String(f.assigned_salesperson_id) === String(techId) ||
+        (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.map(String).includes(String(techId)))
+      );
     } else if (asmId) {
       const techIdsUnderAsm = new Set(
         (filterMeta?.techs || [])
@@ -79,10 +84,16 @@ export default function Visits() {
       list = list.filter(
         (f) =>
           String(f.assigned_manager_id) === String(asmId) ||
-          techIdsUnderAsm.has(String(f.assigned_salesperson_id))
+          (Array.isArray(f.assigned_manager_ids) && f.assigned_manager_ids.map(String).includes(String(asmId))) ||
+          techIdsUnderAsm.has(String(f.assigned_salesperson_id)) ||
+          (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
       );
     } else if (region) {
-      list = list.filter((f) => (f.region || '').toLowerCase() === region.toLowerCase());
+      const rLow = region.toLowerCase();
+      list = list.filter((f) =>
+        (f.region || '').toLowerCase() === rLow ||
+        (Array.isArray(f.regions) && f.regions.some((r) => r.toLowerCase() === rLow))
+      );
     }
     return list.map((f) => ({
       value: String(f.id),
@@ -113,8 +124,10 @@ export default function Visits() {
       }
     }
     if (farmerId && newRegion) {
+      const rLow = newRegion.toLowerCase();
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (currentFarmer && (currentFarmer.region || '').toLowerCase() !== newRegion.toLowerCase()) {
+      const inReg = currentFarmer && ((currentFarmer.region || '').toLowerCase() === rLow || (Array.isArray(currentFarmer.regions) && currentFarmer.regions.some((r) => r.toLowerCase() === rLow)));
+      if (currentFarmer && !inReg) {
         setFarmerId('');
       }
     }
@@ -147,11 +160,13 @@ export default function Visits() {
           .map((t) => String(t.id))
       );
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (
-        currentFarmer &&
-        String(currentFarmer.assigned_manager_id) !== String(newAsmId) &&
-        !techIdsUnderAsm.has(String(currentFarmer.assigned_salesperson_id))
-      ) {
+      const matchesAsm = currentFarmer && (
+        String(currentFarmer.assigned_manager_id) === String(newAsmId) ||
+        (Array.isArray(currentFarmer.assigned_manager_ids) && currentFarmer.assigned_manager_ids.map(String).includes(String(newAsmId))) ||
+        techIdsUnderAsm.has(String(currentFarmer.assigned_salesperson_id)) ||
+        (Array.isArray(currentFarmer.assigned_salesperson_ids) && currentFarmer.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
+      );
+      if (currentFarmer && !matchesAsm) {
         setFarmerId('');
       }
     }
@@ -175,7 +190,11 @@ export default function Visits() {
 
     if (farmerId && newTechId) {
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (currentFarmer && String(currentFarmer.assigned_salesperson_id) !== String(newTechId)) {
+      const matchesTech = currentFarmer && (
+        String(currentFarmer.assigned_salesperson_id) === String(newTechId) ||
+        (Array.isArray(currentFarmer.assigned_salesperson_ids) && currentFarmer.assigned_salesperson_ids.map(String).includes(String(newTechId)))
+      );
+      if (currentFarmer && !matchesTech) {
         setFarmerId('');
       }
     }
@@ -188,13 +207,16 @@ export default function Visits() {
     if (newFarmerId) {
       const chosenFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(newFarmerId));
       if (chosenFarmer) {
-        if (chosenFarmer.assigned_salesperson_id && !techId) {
+        const spCount = chosenFarmer.assigned_salesperson_ids?.length || (chosenFarmer.assigned_salesperson_id ? 1 : 0);
+        const mgrCount = chosenFarmer.assigned_manager_ids?.length || (chosenFarmer.assigned_manager_id ? 1 : 0);
+        const regCount = chosenFarmer.regions?.length || (chosenFarmer.region ? 1 : 0);
+        if (spCount <= 1 && chosenFarmer.assigned_salesperson_id && !techId) {
           setTechId(String(chosenFarmer.assigned_salesperson_id));
         }
-        if (chosenFarmer.assigned_manager_id && !asmId) {
+        if (mgrCount <= 1 && chosenFarmer.assigned_manager_id && !asmId) {
           setAsmId(String(chosenFarmer.assigned_manager_id));
         }
-        if (chosenFarmer.region && !region) {
+        if (regCount <= 1 && chosenFarmer.region && !region) {
           setRegion(chosenFarmer.region);
         }
       }
@@ -216,13 +238,17 @@ export default function Visits() {
     region || asmId || techId || farmerId || meetingType || fromDate || toDate
   );
 
+  useEffect(() => {
+    setPage(1);
+  }, [limit]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['visits', page, region, asmId, techId, farmerId, meetingType, fromDate, toDate],
+    queryKey: ['visits', page, limit, region, asmId, techId, farmerId, meetingType, fromDate, toDate],
     queryFn: () =>
       visitApi
         .list({
           page,
-          limit: 20,
+          limit,
           region: region || undefined,
           asm_id: asmId || undefined,
           tech_id: techId || undefined,
