@@ -27,6 +27,26 @@ const parseCoordinates = (text) => {
   return null;
 };
 
+const TAG_COLORS = {
+  farmer: '#16A34A',
+  techVisit: '#DC2626',
+  asmVisit: '#F59E0B',
+  pond: '#64748B',
+};
+
+function getMapItemTag(item) {
+  if (item.type === 'farmer') {
+    return { color: TAG_COLORS.farmer, label: 'Farmer', shortLabel: 'Farmer' };
+  }
+  if (item.has_test) {
+    if (item.tested_by_role === 'sales_manager') {
+      return { color: TAG_COLORS.asmVisit, label: 'Pond · ASM Visit', shortLabel: 'ASM Visit' };
+    }
+    return { color: TAG_COLORS.techVisit, label: 'Pond · Tech Visit', shortLabel: 'Tech Visit' };
+  }
+  return { color: TAG_COLORS.pond, label: 'Pond', shortLabel: 'Pond' };
+}
+
 export default function MapPage() {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -620,7 +640,8 @@ export default function MapPage() {
 
     filtered.forEach((item) => {
       const isFarmer = item.type === 'farmer';
-      const color = isFarmer ? '#2563eb' : '#059669';
+      const tag = getMapItemTag(item);
+      const color = tag.color;
 
       const icon = L.divIcon({
         className: 'custom-pin',
@@ -646,10 +667,8 @@ export default function MapPage() {
       const popup = `
         <div style="font-family: inherit; font-size: 13px; min-width: 170px; padding: 2px;">
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 3px;">
-            <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: ${
-              isFarmer ? '#2563eb' : '#059669'
-            };">
-              ${isFarmer ? 'Farmer' : 'Pond'}
+            <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: ${color};">
+              ${tag.label}
             </span>
             ${(item.city || item.location) ? `
               <span style="font-size: 10px; color: #d1d5db;">•</span>
@@ -749,8 +768,8 @@ export default function MapPage() {
           const circleRadius = Math.max(Number(item.test_distance_meters), 6);
           const rangeCircle = L.circle([item.latitude, item.longitude], {
             radius: circleRadius,
-            color: '#059669',
-            fillColor: '#10b981',
+            color: tag.color,
+            fillColor: tag.color,
             fillOpacity: 0.18,
             weight: 2,
             dashArray: '5, 5',
@@ -762,7 +781,7 @@ export default function MapPage() {
               [item.latitude, item.longitude],
               [item.test_latitude, item.test_longitude],
             ], {
-              color: '#047857',
+              color: tag.color,
               weight: 2,
               dashArray: '3, 4',
             }).addTo(map);
@@ -770,8 +789,8 @@ export default function MapPage() {
 
             const testDot = L.circleMarker([item.test_latitude, item.test_longitude], {
               radius: 6,
-              color: '#065f46',
-              fillColor: '#34d399',
+              color: '#ffffff',
+              fillColor: tag.color,
               fillOpacity: 1,
               weight: 2,
             }).addTo(map);
@@ -892,7 +911,9 @@ export default function MapPage() {
                       <div className="px-3 py-1 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
                         Farmers & Ponds
                       </div>
-                      {matchingLocalItems.map((item) => (
+                      {matchingLocalItems.map((item) => {
+                        const tag = getMapItemTag(item);
+                        return (
                         <button
                           key={item.id}
                           type="button"
@@ -900,11 +921,10 @@ export default function MapPage() {
                           className="w-full px-3 py-2 text-left text-xs hover:bg-blue-50 flex items-center gap-2.5 text-gray-800 transition"
                         >
                           <span
-                            className={`px-1.5 py-0.5 rounded text-white text-[10px] font-bold uppercase ${
-                              item.type === 'farmer' ? 'bg-blue-600' : 'bg-emerald-600'
-                            }`}
+                            style={{ backgroundColor: tag.color }}
+                            className="px-1.5 py-0.5 rounded text-white text-[10px] font-bold uppercase shrink-0"
                           >
-                            {item.type === 'farmer' ? 'Farmer' : 'Pond'}
+                            {tag.shortLabel}
                           </span>
                           <div className="truncate flex-1">
                             <span className="font-semibold block text-gray-900 truncate">
@@ -916,7 +936,8 @@ export default function MapPage() {
                             </span>
                           </div>
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1059,6 +1080,22 @@ export default function MapPage() {
             {locating ? <Spinner size="xs" /> : <MapPinIcon className="w-4 h-4 sm:w-5 sm:h-5 text-gray-700" />}
           </button>
         </div>
+      </div>
+
+      {/* Map Tag Color Legend */}
+      <div className="absolute bottom-4 right-3 sm:right-4 z-20 bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-lg rounded-xl px-3 py-2 flex flex-wrap items-center gap-3 text-[11px] font-medium text-gray-700">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: TAG_COLORS.farmer }} />
+          Farmer
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: TAG_COLORS.techVisit }} />
+          Technician Visit
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: TAG_COLORS.asmVisit }} />
+          ASM Visit
+        </span>
       </div>
     </div>
   );
