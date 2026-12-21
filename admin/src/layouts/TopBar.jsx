@@ -92,7 +92,7 @@ export default function TopBar({ variant = 'field' }) {
 
   // ─── Admin variant (desktop-first, for admins / management) ──────────
   return (
-    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-20">
+    <header className="h-14 lg:h-[clamp(3.25rem,5.8vh,4rem)] bg-white border-b border-gray-200 flex items-center justify-between px-3 sm:px-5 sticky top-0 z-20 shrink-0">
       {/* Left: Back arrow + Greeting */}
       <div className="flex items-center gap-3">
         {!isRoot && (

@@ -1071,7 +1071,7 @@ function ManagementDashboard({ data }) {
   const dealersList = data.dealers_list || [];
 
   return (
-    <div className="fade-in space-y-4">
+    <div className="fade-in space-y-[clamp(0.625rem,1.4vh,1rem)]">
       {/* Minimal top right Seed Tracker link */}
       <div className="flex items-center justify-end">
         <Link
@@ -1084,8 +1084,8 @@ function ManagementDashboard({ data }) {
         </Link>
       </div>
 
-      {/* Minimal Stat Cards Grid (Clean 3-column rows) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Minimal Stat Cards Grid (Clean responsive 3-column rows) */}
+      <div className="liquid-stagger grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-[clamp(0.5rem,1.2vh,1rem)]">
         {/* Row 1: Area Managers, Field Executives, Dealers */}
         <StatCard
           label="Area Managers"
@@ -1178,45 +1178,45 @@ function ManagementDashboard({ data }) {
       </div>
 
       {/* Seed Tracker Minimal Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="liquid-stagger grid grid-cols-2 md:grid-cols-4 gap-[clamp(0.5rem,1.2vh,1rem)]">
         <Link
           to="/seed-tracker"
-          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+          className="stat-card !flex-col !items-start !gap-0.5 cursor-pointer no-underline min-w-0"
         >
-          <span className="text-xs font-medium text-gray-500">Stocked Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+          <span className="stat-label truncate w-full">Stocked Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtSeedNumber(seedSummary.total_initial_seed)}
           </p>
         </Link>
 
         <Link
           to="/seed-tracker"
-          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+          className="stat-card !flex-col !items-start !gap-0.5 cursor-pointer no-underline min-w-0"
         >
-          <span className="text-xs font-medium text-gray-500">Active Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+          <span className="stat-label truncate w-full">Active Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtSeedNumber(seedSummary.total_current_seed)}
           </p>
         </Link>
 
         <Link
           to="/seed-tracker"
-          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+          className="stat-card !flex-col !items-start !gap-0.5 cursor-pointer no-underline min-w-0"
         >
-          <span className="text-xs font-medium text-gray-500">Reduced Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+          <span className="stat-label truncate w-full">Reduced Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtSeedNumber(seedSummary.total_reduced_seed)}
           </p>
         </Link>
 
         <Link
           to="/seed-tracker"
-          className="stat-card !p-3.5 sm:!p-4 !flex-col !items-start !gap-0.5 cursor-pointer no-underline"
+          className="stat-card !flex-col !items-start !gap-0.5 cursor-pointer no-underline min-w-0"
         >
-          <span className="text-xs font-medium text-gray-500">Active Tanks</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">
+          <span className="stat-label truncate w-full">Active Tanks</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {seedSummary.active_tanks ?? 0}
-            <span className="text-xs font-normal text-gray-400 ml-1">
+            <span className="text-[clamp(0.68rem,0.9vw,0.8rem)] font-normal text-gray-400 ml-1">
               / {seedSummary.total_tanks ?? 0}
             </span>
           </p>

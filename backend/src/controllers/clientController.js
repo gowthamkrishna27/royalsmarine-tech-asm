@@ -94,20 +94,38 @@ const pondDocParts = (hasDoc, hasDocDate, docVal, docDateVal) => {
   return { cols, vals };
 };
 
-const resolvePondAssignment = async (p, farmerSalespersonId, reqUser, transaction) => {
-  let spId = (p.assigned_salesperson_id !== undefined && p.assigned_salesperson_id !== null && p.assigned_salesperson_id !== '')
-    ? parseInt(p.assigned_salesperson_id, 10)
-    : null;
-  if (isNaN(spId)) spId = null;
+const normalizeMobile = (val) => {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
 
-  if (!spId && reqUser?.role === 'sales_executive' && !p.id && (!farmerSalespersonId || Number(farmerSalespersonId) !== Number(reqUser.id))) {
+const isAdminAssigner = (role) => ['super_admin', 'admin', 'backend_ops'].includes(role);
+
+const resolvePondAssignment = async (p, farmerSalespersonId, reqUser, transaction, existingPond = null) => {
+  const adminCanAssign = isAdminAssigner(reqUser?.role);
+
+  let spId = null;
+  let mgrId = null;
+
+  if (adminCanAssign) {
+    spId = (p.assigned_salesperson_id !== undefined && p.assigned_salesperson_id !== null && p.assigned_salesperson_id !== '')
+      ? parseInt(p.assigned_salesperson_id, 10)
+      : null;
+    if (isNaN(spId)) spId = null;
+
+    mgrId = (p.assigned_manager_id !== undefined && p.assigned_manager_id !== null && p.assigned_manager_id !== '')
+      ? parseInt(p.assigned_manager_id, 10)
+      : null;
+    if (isNaN(mgrId)) mgrId = null;
+  } else if (existingPond) {
+    spId = existingPond.assigned_salesperson_id ?? null;
+    mgrId = existingPond.assigned_manager_id ?? null;
+  } else if (reqUser?.role === 'sales_executive') {
     spId = reqUser.id;
+  } else if (reqUser?.role === 'sales_manager') {
+    mgrId = reqUser.id;
   }
-
-  let mgrId = (p.assigned_manager_id !== undefined && p.assigned_manager_id !== null && p.assigned_manager_id !== '')
-    ? parseInt(p.assigned_manager_id, 10)
-    : null;
-  if (isNaN(mgrId)) mgrId = null;
 
   if (!mgrId && spId) {
     const [u] = await sequelize.query('SELECT manager_id FROM users WHERE id = ? LIMIT 1', {
@@ -121,6 +139,78 @@ const resolvePondAssignment = async (p, farmerSalespersonId, reqUser, transactio
 
   const location = p.location && String(p.location).trim() ? String(p.location).trim() : null;
   return { spId, mgrId, location };
+};
+
+const insertPondRecord = async ({
+  clientId,
+  p,
+  pondCols,
+  salespersonId,
+  defaultDealerName = null,
+  defaultLocation = null,
+  reqUser,
+  transaction = null,
+}) => {
+  const pondName = p.tank_number || p.pond_name;
+  if (!pondName) return null;
+  const pondUuid = uuidv4();
+  const tankSize = (p.tank_size !== undefined && p.tank_size !== '' && !isNaN(p.tank_size))
+    ? parseFloat(p.tank_size)
+    : ((p.area_acres && !isNaN(p.area_acres)) ? parseFloat(p.area_acres) : null);
+  const seedDate = (p.seed_date && String(p.seed_date).trim()) ? String(p.seed_date).trim().substring(0, 10) : null;
+  const salinityVal = (p.salinity !== undefined && p.salinity !== '' && !isNaN(p.salinity)) ? parseFloat(p.salinity) : null;
+  const stockQty = (p.stocking_quantity_lakhs !== undefined && p.stocking_quantity_lakhs !== '' && !isNaN(p.stocking_quantity_lakhs))
+    ? parseFloat(p.stocking_quantity_lakhs)
+    : null;
+  const latVal = (p.latitude !== undefined && p.latitude !== '' && !isNaN(p.latitude)) ? parseFloat(p.latitude) : null;
+  const lngVal = (p.longitude !== undefined && p.longitude !== '' && !isNaN(p.longitude)) ? parseFloat(p.longitude) : null;
+  const polyCoords = p.polygon_coordinates
+    ? (typeof p.polygon_coordinates === 'string' ? p.polygon_coordinates : JSON.stringify(p.polygon_coordinates))
+    : null;
+
+  const docVal = (p.doc !== undefined && p.doc !== '' && p.doc !== null && !isNaN(p.doc)) ? Math.max(0, parseInt(p.doc, 10)) : null;
+  const docDateVal = docVal !== null
+    ? (p.doc_date && String(p.doc_date).trim() ? String(p.doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10))
+    : null;
+  const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
+  const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(
+    p,
+    salespersonId,
+    reqUser,
+    transaction
+  );
+  const finalLocation = pondLocation || defaultLocation || null;
+
+  const [result] = await sequelize.query(
+    `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
+     salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
+     culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
+     location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
+    {
+      replacements: [
+        pondUuid, clientId, clientId, pondName, p.tank_number || pondName, tankSize, tankSize, tankSize,
+        salinityVal,
+        p.soil_type || null,
+        p.hatchery_name || null,
+        p.brooder || null,
+        p.dealer_name || defaultDealerName || null,
+        seedDate,
+        stockQty,
+        p.feed_type || null,
+        p.culture_type || null,
+        p.water_type || p.water_source || null,
+        p.water_source || p.water_type || null,
+        latVal, lngVal, polyCoords, p.gps_address || null,
+        finalLocation, pondSpId, pondMgrId,
+        p.status || 'active', p.remarks || null, reqUser.id,
+        ...docParts.vals,
+      ],
+      transaction,
+    }
+  );
+  const id = typeof result === 'number' ? result : (result?.insertId || result);
+  return { id, uuid: pondUuid, pond_name: pondName };
 };
 
 const buildPondScopeClause = (userId, role, query = {}, pAlias = 'p', cAlias = 'c') => {
@@ -412,8 +502,9 @@ const lookupClients = async (req, res) => {
       replacements.push(idRaw);
     }
     if (mobileRaw.length >= 5) {
-      conditions.push("REPLACE(REPLACE(REPLACE(COALESCE(c.mobile, ''), ' ', ''), '-', ''), '+', '') LIKE ?");
-      replacements.push(`%${mobileRaw}%`);
+      const mobileNorm = normalizeMobile(mobileRaw);
+      conditions.push("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.mobile, ''), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') LIKE ?");
+      replacements.push(`%${mobileNorm || mobileRaw}%`);
     }
     if (searchRaw.length >= 3) {
       conditions.push('c.company_name LIKE ?');
@@ -460,26 +551,125 @@ const createClient = async (req, res) => {
 
   const t = await sequelize.transaction();
   try {
-    const [existing] = await sequelize.query(
-      `SELECT id, company_name, mobile, area, village, city FROM clients WHERE (company_name = ? OR (mobile = ? AND mobile != '') OR (email = ? AND email != '')) AND deleted_at IS NULL LIMIT 1`,
-      { replacements: [company_name, mobile || '', email || ''], transaction: t }
-    );
-    if (existing[0]) {
+    const mobileNorm = normalizeMobile(mobile);
+    const strippedMobileCol = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(mobile, ''), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')";
+
+    let matchedByMobile = null;
+    if (mobileNorm && mobileNorm.length >= 7) {
+      const [mRows] = await sequelize.query(
+        `SELECT id, uuid, company_name, mobile, area, village, city, assigned_salesperson_id, assigned_manager_id, number_of_tanks
+         FROM clients
+         WHERE deleted_at IS NULL
+           AND ${strippedMobileCol} != ''
+           AND RIGHT(${strippedMobileCol}, 10) = ?
+         ORDER BY id ASC
+         LIMIT 1`,
+        { replacements: [mobileNorm], transaction: t }
+      );
+      if (mRows[0]) matchedByMobile = mRows[0];
+    }
+
+    // When a tech executive adds a farmer whose mobile matches an existing farmer,
+    // automatically attach the submitted tanks to that existing farmer under this tech executive.
+    if (matchedByMobile && req.user.role === 'sales_executive') {
+      const validPonds = Array.isArray(ponds)
+        ? ponds.filter((p) => p && (p.tank_number || p.pond_name) && String(p.tank_number || p.pond_name).trim())
+        : [];
+      if (validPonds.length > 0) {
+        const pondCols = await getPondDocCols();
+        const fallbackLoc = [village, area].map((v) => String(v || '').trim()).filter(Boolean).join(', ') || null;
+        for (const p of validPonds) {
+          await insertPondRecord({
+            clientId: matchedByMobile.id,
+            p: { ...p, assigned_salesperson_id: req.user.id },
+            pondCols,
+            salespersonId: req.user.id,
+            defaultDealerName: dealer_name,
+            defaultLocation: fallbackLoc,
+            reqUser: req.user,
+            transaction: t,
+          });
+        }
+        const pondClientMatch = pondCols.hasFarmerId ? '(client_id = ? OR farmer_id = ?)' : 'client_id = ?';
+        const pondCountRepls = pondCols.hasFarmerId ? [matchedByMobile.id, matchedByMobile.id] : [matchedByMobile.id];
+        const [[{ totalActivePonds }]] = await sequelize.query(
+          `SELECT COUNT(*) as totalActivePonds FROM ponds WHERE ${pondClientMatch} AND deleted_at IS NULL`,
+          { replacements: pondCountRepls, transaction: t }
+        );
+        await sequelize.query(
+          'UPDATE clients SET number_of_tanks = ? WHERE id = ?',
+          { replacements: [Number(totalActivePonds || 0), matchedByMobile.id], transaction: t }
+        );
+
+        await t.commit();
+        await log({
+          action: 'TANKS_ASSIGNED_EXISTING_CLIENT',
+          module: 'clients',
+          recordId: matchedByMobile.id,
+          newValue: {
+            company_name: matchedByMobile.company_name,
+            added_tanks: validPonds.length,
+            assigned_salesperson_id: req.user.id,
+          },
+          performedBy: req.user.id,
+          req,
+        });
+
+        return sendSuccess(
+          res,
+          `Matched existing farmer (${matchedByMobile.company_name}) by mobile. Assigned ${validPonds.length} tank${validPonds.length === 1 ? '' : 's'} under your account.`,
+          {
+            id: matchedByMobile.id,
+            uuid: matchedByMobile.uuid,
+            company_name: matchedByMobile.company_name,
+            merged_into_existing: true,
+            added_tanks: validPonds.length,
+          },
+          201
+        );
+      }
+    }
+
+    if (matchedByMobile) {
       await t.rollback();
       return res.status(409).json({
         success: false,
-        message: 'Farmer may already exist (duplicate name, mobile, or email). You can add your tank directly to this existing farmer.',
-        existing_client: existing[0],
+        message: 'Farmer may already exist (duplicate mobile). You can add your tank directly to this existing farmer.',
+        existing_client: matchedByMobile,
       });
     }
 
-    const uuid = uuidv4();
-    let salespersonId = assigned_salesperson_id ? parseInt(assigned_salesperson_id, 10) : null;
-    let managerId = assigned_manager_id ? parseInt(assigned_manager_id, 10) : null;
+    const dupConds = [];
+    const dupRepls = [];
+    if (email && String(email).trim()) {
+      dupConds.push("(email = ? AND email != '')");
+      dupRepls.push(String(email).trim());
+    }
+    if ((!mobileNorm || req.user.role !== 'sales_executive') && company_name && String(company_name).trim()) {
+      dupConds.push('company_name = ?');
+      dupRepls.push(String(company_name).trim());
+    }
+    if (dupConds.length > 0) {
+      const [existing] = await sequelize.query(
+        `SELECT id, company_name, mobile, area, village, city FROM clients WHERE (${dupConds.join(' OR ')}) AND deleted_at IS NULL LIMIT 1`,
+        { replacements: dupRepls, transaction: t }
+      );
+      if (existing[0]) {
+        await t.rollback();
+        return res.status(409).json({
+          success: false,
+          message: 'Farmer may already exist (duplicate name, mobile, or email). You can add your tank directly to this existing farmer.',
+          existing_client: existing[0],
+        });
+      }
+    }
 
-    if (req.user.role === 'sales_executive') {
-      salespersonId = req.user.id;
-    } else if (!salespersonId) {
+    const uuid = uuidv4();
+    const canAssign = isAdminAssigner(req.user.role);
+    let salespersonId = (canAssign && assigned_salesperson_id) ? parseInt(assigned_salesperson_id, 10) : null;
+    let managerId = (canAssign && assigned_manager_id) ? parseInt(assigned_manager_id, 10) : null;
+
+    if (!canAssign || !salespersonId) {
       salespersonId = req.user.id;
     }
 
@@ -536,48 +726,15 @@ const createClient = async (req, res) => {
     if (ponds && Array.isArray(ponds) && ponds.length) {
       const pondCols = await getPondDocCols();
       for (const p of ponds) {
-        const pondName = p.tank_number || p.pond_name;
-        if (!pondName) continue;
-        const pondUuid = uuidv4();
-        const tankSize = (p.tank_size !== undefined && p.tank_size !== '' && !isNaN(p.tank_size)) ? parseFloat(p.tank_size) : ((p.area_acres && !isNaN(p.area_acres)) ? parseFloat(p.area_acres) : null);
-        const seedDate = (p.seed_date && String(p.seed_date).trim()) ? String(p.seed_date).trim().substring(0, 10) : null;
-        const salinityVal = (p.salinity !== undefined && p.salinity !== '' && !isNaN(p.salinity)) ? parseFloat(p.salinity) : null;
-        const stockQty = (p.stocking_quantity_lakhs !== undefined && p.stocking_quantity_lakhs !== '' && !isNaN(p.stocking_quantity_lakhs)) ? parseFloat(p.stocking_quantity_lakhs) : null;
-        const latVal = (p.latitude !== undefined && p.latitude !== '' && !isNaN(p.latitude)) ? parseFloat(p.latitude) : null;
-        const lngVal = (p.longitude !== undefined && p.longitude !== '' && !isNaN(p.longitude)) ? parseFloat(p.longitude) : null;
-        const polyCoords = p.polygon_coordinates ? (typeof p.polygon_coordinates === 'string' ? p.polygon_coordinates : JSON.stringify(p.polygon_coordinates)) : null;
-
-        const docVal = (p.doc !== undefined && p.doc !== '' && p.doc !== null && !isNaN(p.doc)) ? Math.max(0, parseInt(p.doc, 10)) : null;
-        const docDateVal = docVal !== null ? (p.doc_date && String(p.doc_date).trim() ? String(p.doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10)) : null;
-        const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
-        const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t);
-
-        await sequelize.query(
-          `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
-           salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-           culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
-           location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
-          {
-            replacements: [
-              pondUuid, clientId, clientId, pondName, p.tank_number || pondName, tankSize, tankSize, tankSize,
-              salinityVal,
-              p.soil_type || null,
-              p.hatchery_name || null,
-              p.brooder || null,
-              p.dealer_name || dealer_name || null,
-              seedDate,
-              stockQty,
-              p.feed_type || null,
-              p.culture_type || null, p.water_type || p.water_source || null, p.water_source || p.water_type || null,
-              latVal, lngVal, polyCoords, p.gps_address || null,
-              pondLocation, pondSpId, pondMgrId,
-              p.status || 'active', p.remarks || null, req.user.id,
-              ...docParts.vals
-            ],
-            transaction: t,
-          }
-        );
+        await insertPondRecord({
+          clientId,
+          p,
+          pondCols,
+          salespersonId,
+          defaultDealerName: dealer_name,
+          reqUser: req.user,
+          transaction: t,
+        });
       }
     }
 
@@ -876,16 +1033,19 @@ const updateClient = async (req, res) => {
       return sendError(res, 'Only administrators can reactivate a forcibly closed farmer', 403);
     }
 
-    // Preserve existing values/assignments when not explicitly passed (supports status-only close)
-    const salespersonId = (req.user.role === 'sales_executive')
-      ? (cur.assigned_salesperson_id || req.user.id)
+    // Preserve existing values/assignments when not explicitly passed (or when caller is not Admin)
+    const canAssign = isAdminAssigner(req.user.role);
+    const salespersonId = !canAssign
+      ? (cur.assigned_salesperson_id || (req.user.role === 'sales_executive' ? req.user.id : null))
       : ((assigned_salesperson_id !== undefined && assigned_salesperson_id !== null && assigned_salesperson_id !== '')
           ? parseInt(assigned_salesperson_id, 10)
           : cur.assigned_salesperson_id);
 
-    let managerId = (assigned_manager_id !== undefined && assigned_manager_id !== null && assigned_manager_id !== '')
-      ? parseInt(assigned_manager_id, 10)
-      : cur.assigned_manager_id;
+    let managerId = !canAssign
+      ? cur.assigned_manager_id
+      : ((assigned_manager_id !== undefined && assigned_manager_id !== null && assigned_manager_id !== '')
+          ? parseInt(assigned_manager_id, 10)
+          : cur.assigned_manager_id);
 
     if (!managerId && salespersonId) {
       const [u] = await sequelize.query('SELECT manager_id FROM users WHERE id = ?', {
@@ -981,7 +1141,15 @@ const updateClient = async (req, res) => {
 
         if (p.id) {
           activePondIds.push(p.id);
-          const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t);
+          let existingPond = null;
+          if (!isAdminAssigner(req.user.role)) {
+            const [curPondRows] = await sequelize.query(
+              'SELECT id, assigned_salesperson_id, assigned_manager_id FROM ponds WHERE id=? AND (client_id=? OR farmer_id=?) AND deleted_at IS NULL LIMIT 1',
+              { replacements: [p.id, req.params.id, req.params.id], transaction: t }
+            );
+            existingPond = curPondRows[0] || null;
+          }
+          const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t, existingPond);
           await sequelize.query(
             `UPDATE ponds SET pond_name=?, tank_number=?, area=?, area_acres=?, tank_size=?,
              salinity=?, soil_type=?, hatchery_name=?, brooder=?, dealer_name=?, seed_date=?,
@@ -1350,49 +1518,13 @@ const createPond = async (req, res) => {
     );
     if (!clientRows[0]) return sendError(res, 'Farmer not found', 404);
 
-    const uuid = uuidv4();
-    const finalSize = (tank_size !== undefined && tank_size !== '' && !isNaN(tank_size)) ? parseFloat(tank_size) : ((area_acres && !isNaN(area_acres)) ? parseFloat(area_acres) : null);
-    const seedDate = (seed_date && String(seed_date).trim()) ? String(seed_date).trim().substring(0, 10) : null;
-    const salinityVal = (salinity !== undefined && salinity !== '' && !isNaN(salinity)) ? parseFloat(salinity) : null;
-    const stockQty = (stocking_quantity_lakhs !== undefined && stocking_quantity_lakhs !== '' && !isNaN(stocking_quantity_lakhs)) ? parseFloat(stocking_quantity_lakhs) : null;
-    const latVal = (latitude !== undefined && latitude !== '' && !isNaN(latitude)) ? parseFloat(latitude) : null;
-    const lngVal = (longitude !== undefined && longitude !== '' && !isNaN(longitude)) ? parseFloat(longitude) : null;
-    const polyCoords = req.body.polygon_coordinates ? (typeof req.body.polygon_coordinates === 'string' ? req.body.polygon_coordinates : JSON.stringify(req.body.polygon_coordinates)) : null;
-    const docVal = (doc !== undefined && doc !== '' && doc !== null && !isNaN(doc)) ? Math.max(0, parseInt(doc, 10)) : null;
-    const docDateVal = docVal !== null ? (doc_date && String(doc_date).trim() ? String(doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10)) : null;
-    const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
-    const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(
-      { location, assigned_salesperson_id, assigned_manager_id },
-      clientRows[0].assigned_salesperson_id,
-      req.user,
-      null
-    );
-
-    const [result] = await sequelize.query(
-      `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
-       salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-       culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
-       location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
-      {
-        replacements: [
-          uuid, req.params.id, req.params.id, finalName, tank_number || finalName, finalSize, finalSize, finalSize,
-          salinityVal,
-          soil_type || null,
-          hatchery_name || null,
-          brooder || null,
-          dealer_name || null,
-          seedDate,
-          stockQty,
-          feed_type || null,
-          culture_type || null, water_type || null, water_type || null,
-          latVal, lngVal, polyCoords, gps_address || null,
-          pondLocation, pondSpId, pondMgrId, status || 'active', remarks || null, req.user.id,
-          ...docParts.vals
-        ]
-      }
-    );
-    const id = typeof result === 'number' ? result : (result?.insertId || result);
+    const createdPond = await insertPondRecord({
+      clientId: req.params.id,
+      p: { ...req.body, water_source: water_type },
+      pondCols,
+      salespersonId: clientRows[0].assigned_salesperson_id,
+      reqUser: req.user,
+    });
     const [[{ totalActivePonds }]] = await sequelize.query(
       'SELECT COUNT(*) as totalActivePonds FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL',
       { replacements: [req.params.id, req.params.id] }
@@ -1401,7 +1533,7 @@ const createPond = async (req, res) => {
       'UPDATE clients SET number_of_tanks = ? WHERE id = ?',
       { replacements: [Number(totalActivePonds || 0), req.params.id] }
     );
-    return sendSuccess(res, 'Tank created successfully', { id, uuid, pond_name: finalName }, 201);
+    return sendSuccess(res, 'Tank created successfully', createdPond, 201);
   } catch (err) {
     return sendError(res, err.message, 500);
   }
@@ -1467,7 +1599,8 @@ const updatePond = async (req, res) => {
       },
       clientRows[0].assigned_salesperson_id,
       req.user,
-      null
+      null,
+      existing[0]
     );
 
     await sequelize.query(
