@@ -846,7 +846,7 @@ export default function VisitForm() {
                   </option>
                   {selectedClient?.ponds?.map(p => (
                     <option key={p.id} value={p.tank_number || p.pond_name}>
-                      {p.tank_number || p.pond_name} {p.area_acres ? `(${p.area_acres} ac)` : ''}
+                      {p.tank_number || p.pond_name}{p.area_acres ? ` (${p.area_acres} ac)` : ''}{p.location ? ` — ${p.location}` : ''}
                     </option>
                   ))}
                 </select>

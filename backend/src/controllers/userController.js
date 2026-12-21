@@ -147,7 +147,7 @@ const getUser = async (req, res) => {
     const [assignedExecutives] = await sequelize.query(
       `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.area, u.status, u.last_login,
               (SELECT COUNT(*) FROM visits WHERE salesperson_id = u.id AND deleted_at IS NULL) as visits_count,
-              (SELECT COUNT(*) FROM clients WHERE (assigned_salesperson_id = u.id OR (assigned_salesperson_id IS NULL AND created_by = u.id)) AND deleted_at IS NULL) as farmers_count
+              (SELECT COUNT(DISTINCT c.id) FROM clients c LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL WHERE (COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = u.id OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = u.id)) AND c.deleted_at IS NULL) as farmers_count
        FROM users u 
        WHERE u.manager_id = ? AND u.deleted_at IS NULL
        ORDER BY u.full_name ASC`,
@@ -169,9 +169,13 @@ const getUser = async (req, res) => {
       const placeholders = allTeamIds.map(() => '?').join(',');
 
       const [farmerCountRes] = await sequelize.query(
-        `SELECT COUNT(DISTINCT id) as count FROM clients 
-         WHERE (assigned_manager_id = ? OR assigned_salesperson_id IN (${placeholders}) OR created_by IN (${placeholders}))
-           AND deleted_at IS NULL`,
+        `SELECT COUNT(DISTINCT c.id) as count FROM clients c
+         LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+         WHERE (
+           COALESCE(p.assigned_manager_id, c.assigned_manager_id) = ?
+           OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) IN (${placeholders})
+           OR COALESCE(p.created_by, c.created_by) IN (${placeholders})
+         ) AND c.deleted_at IS NULL`,
         { replacements: [user.id, ...allTeamIds, ...allTeamIds] }
       );
       totalFarmers = parseInt(farmerCountRes[0]?.count || 0, 10);
@@ -185,9 +189,12 @@ const getUser = async (req, res) => {
 
       const [pondCountRes] = await sequelize.query(
         `SELECT COUNT(DISTINCT p.id) as count FROM ponds p
-         JOIN clients c ON p.client_id = c.id
-         WHERE (c.assigned_manager_id = ? OR c.assigned_salesperson_id IN (${placeholders}) OR c.created_by IN (${placeholders}))
-           AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
+         JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
+         WHERE (
+           COALESCE(p.assigned_manager_id, c.assigned_manager_id) = ?
+           OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) IN (${placeholders})
+           OR COALESCE(p.created_by, c.created_by) IN (${placeholders})
+         ) AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
         { replacements: [user.id, ...allTeamIds, ...allTeamIds] }
       );
       totalPonds = parseInt(pondCountRes[0]?.count || 0, 10);
@@ -208,12 +215,16 @@ const getUser = async (req, res) => {
 
       // Recent farmers under ASM + team
       const [recentFarmers] = await sequelize.query(
-        `SELECT c.id, c.company_name, c.contact_person, c.mobile, c.village, c.district, c.area, c.status, c.created_at,
+        `SELECT DISTINCT c.id, c.company_name, c.contact_person, c.mobile, c.village, c.district, c.area, c.status, c.created_at,
                 sp.full_name as assigned_to_name
          FROM clients c
+         LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
          LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id
-         WHERE (c.assigned_manager_id = ? OR c.assigned_salesperson_id IN (${placeholders}) OR c.created_by IN (${placeholders}))
-           AND c.deleted_at IS NULL
+         WHERE (
+           COALESCE(p.assigned_manager_id, c.assigned_manager_id) = ?
+           OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) IN (${placeholders})
+           OR COALESCE(p.created_by, c.created_by) IN (${placeholders})
+         ) AND c.deleted_at IS NULL
          ORDER BY c.created_at DESC LIMIT 8`,
         { replacements: [user.id, ...allTeamIds, ...allTeamIds] }
       );
@@ -221,9 +232,12 @@ const getUser = async (req, res) => {
 
     } else if (user.role === 'sales_executive') {
       const [farmerCountRes] = await sequelize.query(
-        `SELECT COUNT(DISTINCT id) as count FROM clients 
-         WHERE (assigned_salesperson_id = ? OR (assigned_salesperson_id IS NULL AND created_by = ?))
-           AND deleted_at IS NULL`,
+        `SELECT COUNT(DISTINCT c.id) as count FROM clients c
+         LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+         WHERE (
+           COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+           OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = ?)
+         ) AND c.deleted_at IS NULL`,
         { replacements: [user.id, user.id] }
       );
       totalFarmers = parseInt(farmerCountRes[0]?.count || 0, 10);
@@ -237,9 +251,11 @@ const getUser = async (req, res) => {
 
       const [pondCountRes] = await sequelize.query(
         `SELECT COUNT(DISTINCT p.id) as count FROM ponds p
-         JOIN clients c ON p.client_id = c.id
-         WHERE (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))
-           AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
+         JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
+         WHERE (
+           COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+           OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = ?)
+         ) AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
         { replacements: [user.id, user.id] }
       );
       totalPonds = parseInt(pondCountRes[0]?.count || 0, 10);
@@ -258,10 +274,13 @@ const getUser = async (req, res) => {
 
       // Recent farmers assigned to this executive
       const [recentFarmers] = await sequelize.query(
-        `SELECT c.id, c.company_name, c.contact_person, c.mobile, c.village, c.district, c.area, c.status, c.created_at
+        `SELECT DISTINCT c.id, c.company_name, c.contact_person, c.mobile, c.village, c.district, c.area, c.status, c.created_at
          FROM clients c
-         WHERE (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))
-           AND c.deleted_at IS NULL
+         LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+         WHERE (
+           COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+           OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = ?)
+         ) AND c.deleted_at IS NULL
          ORDER BY c.created_at DESC LIMIT 8`,
         { replacements: [user.id, user.id] }
       );

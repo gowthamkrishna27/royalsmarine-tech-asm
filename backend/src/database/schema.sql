@@ -128,6 +128,9 @@ CREATE TABLE ponds (
   longitude DECIMAL(11,8) NULL,
   polygon_coordinates TEXT NULL,
   gps_address TEXT NULL,
+  location VARCHAR(150) NULL,
+  assigned_salesperson_id INT NULL,
+  assigned_manager_id INT NULL,
   status ENUM('active','fallow','nursery','harvested','inactive') DEFAULT 'active',
   remarks TEXT NULL,
   created_by INT NULL,
@@ -135,8 +138,12 @@ CREATE TABLE ponds (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted_at TIMESTAMP NULL,
   FOREIGN KEY (client_id) REFERENCES farmers(id) ON DELETE CASCADE,
+  FOREIGN KEY (assigned_salesperson_id) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (assigned_manager_id) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_pond_client (client_id),
+  INDEX idx_pond_salesperson (assigned_salesperson_id),
+  INDEX idx_pond_manager (assigned_manager_id),
   INDEX idx_pond_status (status)
 );
 

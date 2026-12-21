@@ -1,5 +1,6 @@
 const sequelize = require('../config/database');
 const { sendSuccess, sendError } = require('../utils/response');
+const { syncWeeklyTankTests } = require('./followupController');
 
 const getDealersStats = async (whereClause = '', replacements = []) => {
   try {
@@ -31,15 +32,26 @@ const getDealersStats = async (whereClause = '', replacements = []) => {
 
 
 const getSalesExecutiveDashboard = async (userId) => {
+  const execClientCond = `(
+    EXISTS (
+      SELECT 1 FROM ponds ps
+      WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL
+        AND (COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) = ? OR (ps.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(ps.created_by, c.created_by) = ?))
+    )
+    OR (
+      NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+      AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))
+    )
+  )`;
   const [farmerStats] = await sequelize.query(
     `SELECT 
       COUNT(*) as total_farmers,
-      COUNT(CASE WHEN status = 'active' THEN 1 END) as active_farmers,
-      COUNT(CASE WHEN status = 'inactive' THEN 1 END) as inactive_farmers,
-      COUNT(CASE WHEN status IN ('forcely_closed', 'forced_closed', 'closed') THEN 1 END) as forcely_closed_farmers
-    FROM clients 
-    WHERE (assigned_salesperson_id=? OR (assigned_salesperson_id IS NULL AND created_by=?)) AND deleted_at IS NULL`,
-    { replacements: [userId, userId] }
+      COUNT(CASE WHEN c.status = 'active' THEN 1 END) as active_farmers,
+      COUNT(CASE WHEN c.status = 'inactive' THEN 1 END) as inactive_farmers,
+      COUNT(CASE WHEN c.status IN ('forcely_closed', 'forced_closed', 'closed') THEN 1 END) as forcely_closed_farmers
+    FROM clients c
+    WHERE ${execClientCond} AND c.deleted_at IS NULL`,
+    { replacements: [userId, userId, userId, userId] }
   );
   const [tankStats] = await sequelize.query(
     `SELECT 
@@ -57,12 +69,14 @@ const getSalesExecutiveDashboard = async (userId) => {
       COUNT(CASE WHEN p.status != 'active' OR p.status IS NULL THEN 1 END) as inactive_tanks
     FROM ponds p
     JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
-    WHERE (c.assigned_salesperson_id=? OR (c.assigned_salesperson_id IS NULL AND c.created_by=?)) AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
+    WHERE (COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ? OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = ?))
+      AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
     { replacements: [userId, userId] }
   );
   const [submissionsCount] = await sequelize.query(
-    "SELECT COUNT(*) as count FROM visits v WHERE v.salesperson_id=? AND v.client_id IN (SELECT id FROM clients WHERE (assigned_salesperson_id=? OR (assigned_salesperson_id IS NULL AND created_by=?)) AND deleted_at IS NULL) AND v.deleted_at IS NULL",
-    { replacements: [userId, userId, userId] }
+    `SELECT COUNT(*) as count FROM visits v
+     WHERE v.salesperson_id = ? AND v.deleted_at IS NULL`,
+    { replacements: [userId] }
   );
   const [dueFollowups] = await sequelize.query(
     "SELECT COUNT(*) as count FROM followups WHERE assigned_salesperson_id=? AND status IN ('pending','overdue') AND followup_date <= CURDATE() AND deleted_at IS NULL",
@@ -86,9 +100,9 @@ const getSalesExecutiveDashboard = async (userId) => {
      FROM visits v
      JOIN clients c ON v.client_id = c.id
      JOIN users sp ON v.salesperson_id = sp.id
-     WHERE v.salesperson_id=? AND (c.assigned_salesperson_id=? OR (c.assigned_salesperson_id IS NULL AND c.created_by=?)) AND v.deleted_at IS NULL
+     WHERE v.salesperson_id=? AND v.deleted_at IS NULL
      ORDER BY v.visit_date DESC, v.created_at DESC LIMIT 5`,
-    { replacements: [userId, userId, userId] }
+    { replacements: [userId] }
   );
   const [recentFollowups] = await sequelize.query(
     `SELECT f.id, f.title, f.followup_date, f.priority, f.status, c.company_name
@@ -101,9 +115,9 @@ const getSalesExecutiveDashboard = async (userId) => {
   const [myFarmersList] = await sequelize.query(
     `SELECT c.id, c.company_name, c.contact_person, c.mobile, c.city, c.village, c.farm_extent_acres, c.number_of_tanks, c.status
      FROM clients c
-     WHERE (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?)) AND c.deleted_at IS NULL
+     WHERE ${execClientCond} AND c.deleted_at IS NULL
      ORDER BY c.company_name ASC`,
-    { replacements: [userId, userId] }
+    { replacements: [userId, userId, userId, userId] }
   );
 
   return {
@@ -131,23 +145,63 @@ const getSalesExecutiveDashboard = async (userId) => {
 };
 
 const getSalesManagerDashboard = async (userId) => {
+  const asmScopeOnPond = `(
+    COALESCE(ps.assigned_manager_id, c.assigned_manager_id) = :userId
+    OR COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) = :userId
+    OR COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = :userId AND status = 'active' AND deleted_at IS NULL)
+    OR (ps.assigned_salesperson_id IS NULL AND ps.assigned_manager_id IS NULL AND (c.created_by = :userId OR c.created_by IN (SELECT id FROM users WHERE manager_id = :userId AND status = 'active' AND deleted_at IS NULL)))
+    OR (ps.assigned_salesperson_id IS NULL AND ps.assigned_manager_id IS NULL AND (ps.created_by = :userId OR ps.created_by IN (SELECT id FROM users WHERE manager_id = :userId AND status = 'active' AND deleted_at IS NULL)))
+  )`;
+  const asmMyFarmerCond = `(
+    EXISTS (
+      SELECT 1 FROM ponds ps
+      WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL
+        AND (
+          COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) = :userId
+          OR ((COALESCE(ps.assigned_manager_id, c.assigned_manager_id) = :userId OR COALESCE(ps.created_by, c.created_by) = :userId) AND (COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) IS NULL OR COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) = :userId))
+        )
+    )
+    OR (
+      NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+      AND (c.assigned_salesperson_id = :userId OR ((c.assigned_manager_id = :userId OR c.created_by = :userId) AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id = :userId)))
+    )
+  )`;
+  const asmTechFarmerCond = `(
+    EXISTS (
+      SELECT 1 FROM ponds ps
+      WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL
+        AND COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = :userId AND status = 'active' AND deleted_at IS NULL)
+    )
+    OR (
+      NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+      AND c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = :userId AND status = 'active' AND deleted_at IS NULL)
+    )
+  )`;
+  const asmAnyCond = `(
+    EXISTS (SELECT 1 FROM ponds ps WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL AND ${asmScopeOnPond})
+    OR (
+      NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+      AND (c.assigned_manager_id = :userId OR c.assigned_salesperson_id = :userId OR c.created_by = :userId OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = :userId) OR c.created_by IN (SELECT id FROM users WHERE manager_id = :userId))
+    )
+  )`;
+
   const [farmerStats] = await sequelize.query(
     `SELECT 
       COUNT(*) as total_farmers,
-      COUNT(CASE WHEN status = 'active' THEN 1 END) as active_farmers,
-      COUNT(CASE WHEN status = 'inactive' THEN 1 END) as inactive_farmers,
-      COUNT(CASE WHEN status IN ('forcely_closed', 'forced_closed', 'closed') THEN 1 END) as forcely_closed_farmers,
-      COUNT(CASE WHEN (assigned_salesperson_id = :userId OR ((assigned_manager_id = :userId OR created_by = :userId) AND (assigned_salesperson_id IS NULL OR assigned_salesperson_id = :userId))) THEN 1 END) as my_farmers,
-      COUNT(CASE WHEN assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = :userId) THEN 1 END) as tech_exec_farmers
-    FROM clients 
-    WHERE (assigned_manager_id=:userId OR assigned_salesperson_id=:userId OR created_by=:userId OR assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id=:userId) OR created_by IN (SELECT id FROM users WHERE manager_id=:userId)) AND deleted_at IS NULL`,
+      COUNT(CASE WHEN c.status = 'active' THEN 1 END) as active_farmers,
+      COUNT(CASE WHEN c.status = 'inactive' THEN 1 END) as inactive_farmers,
+      COUNT(CASE WHEN c.status IN ('forcely_closed', 'forced_closed', 'closed') THEN 1 END) as forcely_closed_farmers,
+      COUNT(CASE WHEN ${asmMyFarmerCond} THEN 1 END) as my_farmers,
+      COUNT(CASE WHEN ${asmTechFarmerCond} THEN 1 END) as tech_exec_farmers
+    FROM clients c
+    WHERE ${asmAnyCond} AND c.deleted_at IS NULL`,
     { replacements: { userId } }
   );
 
   const [myFarmersList] = await sequelize.query(
     `SELECT c.id, c.company_name, c.contact_person, c.mobile, c.city, c.village, c.farm_extent_acres, c.number_of_tanks, c.status
      FROM clients c
-     WHERE (c.assigned_salesperson_id = :userId OR ((c.assigned_manager_id = :userId OR c.created_by = :userId) AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id = :userId)))
+     WHERE ${asmMyFarmerCond}
        AND c.deleted_at IS NULL
      ORDER BY c.company_name ASC`,
     { replacements: { userId } }
@@ -155,10 +209,14 @@ const getSalesManagerDashboard = async (userId) => {
 
   const [techFarmersList] = await sequelize.query(
     `SELECT c.id, c.company_name, c.contact_person, c.mobile, c.city, c.village, c.farm_extent_acres, c.number_of_tanks, c.status,
-            sp.full_name as executive_name, sp.mobile as executive_mobile
+            COALESCE(
+              NULLIF((SELECT GROUP_CONCAT(DISTINCT psp.full_name SEPARATOR ', ') FROM ponds p JOIN users psp ON psp.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) WHERE (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL AND psp.manager_id = :userId), ''),
+              sp.full_name
+            ) as executive_name,
+            sp.mobile as executive_mobile
      FROM clients c
-     JOIN users sp ON c.assigned_salesperson_id = sp.id
-     WHERE c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = :userId)
+     LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id
+     WHERE ${asmTechFarmerCond}
        AND c.deleted_at IS NULL
      ORDER BY c.company_name ASC`,
     { replacements: { userId } }
@@ -179,8 +237,13 @@ const getSalesManagerDashboard = async (userId) => {
       COUNT(CASE WHEN p.status != 'active' OR p.status IS NULL THEN 1 END) as inactive_tanks
     FROM ponds p
     JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
-    WHERE (c.assigned_manager_id=? OR c.assigned_salesperson_id=? OR c.created_by=? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id=?) OR c.created_by IN (SELECT id FROM users WHERE manager_id=?)) AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
-    { replacements: [userId, userId, userId, userId, userId] }
+    WHERE (
+      COALESCE(p.assigned_manager_id, c.assigned_manager_id) = ?
+      OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+      OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = ?)
+      OR (p.assigned_salesperson_id IS NULL AND p.assigned_manager_id IS NULL AND (c.created_by = ? OR c.created_by IN (SELECT id FROM users WHERE manager_id = ?) OR p.created_by = ? OR p.created_by IN (SELECT id FROM users WHERE manager_id = ?)))
+    ) AND p.deleted_at IS NULL AND c.deleted_at IS NULL`,
+    { replacements: [userId, userId, userId, userId, userId, userId, userId] }
   );
   const [submissionsCount] = await sequelize.query(
     "SELECT COUNT(*) as count FROM visits WHERE (salesperson_id=? OR salesperson_id IN (SELECT id FROM users WHERE manager_id=? AND status = 'active' AND deleted_at IS NULL)) AND deleted_at IS NULL",
@@ -221,8 +284,8 @@ const getSalesManagerDashboard = async (userId) => {
   const [myTechsList] = await sequelize.query(
     `SELECT u.id, u.uuid, u.full_name, u.employee_code, u.email, u.mobile, u.area, u.department, u.status,
             u.joining_date, u.last_login, u.created_at,
-            (SELECT COUNT(*) FROM clients c WHERE c.assigned_salesperson_id = u.id AND c.deleted_at IS NULL) as total_farmers,
-            (SELECT COUNT(*) FROM clients c WHERE c.assigned_salesperson_id = u.id AND c.status = 'active' AND c.deleted_at IS NULL) as active_farmers,
+            (SELECT COUNT(DISTINCT c.id) FROM clients c LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL WHERE (COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = u.id) AND c.deleted_at IS NULL) as total_farmers,
+            (SELECT COUNT(DISTINCT c.id) FROM clients c LEFT JOIN ponds p ON (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL WHERE (COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = u.id) AND c.status = 'active' AND c.deleted_at IS NULL) as active_farmers,
             (SELECT COUNT(*) FROM visits v WHERE v.salesperson_id = u.id AND v.deleted_at IS NULL) as total_visits,
             (SELECT COUNT(*) FROM visits v WHERE v.salesperson_id = u.id AND MONTH(v.visit_date)=MONTH(NOW()) AND YEAR(v.visit_date)=YEAR(NOW()) AND v.deleted_at IS NULL) as monthly_visits
      FROM users u
@@ -333,6 +396,7 @@ const getManagementDashboard = async () => {
 
 const getDashboard = async (req, res) => {
   try {
+    await syncWeeklyTankTests();
     let data;
     const { role, id: userId } = req.user;
 

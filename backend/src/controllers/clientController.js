@@ -6,6 +6,7 @@ const { getPagination, buildMeta } = require('../utils/pagination');
 const { log } = require('../utils/audit');
 
 let pondDocCols = null;
+let pondAssignmentColsEnsured = false;
 let clientCols = null;
 const getClientCols = async () => {
   if (clientCols) return clientCols;
@@ -17,7 +18,27 @@ const getClientCols = async () => {
   }
   return clientCols;
 };
+const ensurePondAssignmentCols = async () => {
+  if (pondAssignmentColsEnsured) return;
+  try {
+    const [cols] = await sequelize.query('DESCRIBE ponds');
+    const set = new Set((cols || []).map(c => String(c.Field || '').toLowerCase()));
+    if (!set.has('location')) {
+      await sequelize.query('ALTER TABLE ponds ADD COLUMN location VARCHAR(150) NULL;');
+    }
+    if (!set.has('assigned_salesperson_id')) {
+      await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_salesperson_id INT NULL;');
+    }
+    if (!set.has('assigned_manager_id')) {
+      await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_manager_id INT NULL;');
+    }
+    pondAssignmentColsEnsured = true;
+  } catch (e) {
+    console.warn('ensurePondAssignmentCols note:', e.message);
+  }
+};
 const getPondDocCols = async () => {
+  await ensurePondAssignmentCols();
   if (pondDocCols) return pondDocCols;
   try {
     const [cols] = await sequelize.query('DESCRIBE ponds');
@@ -73,24 +94,125 @@ const pondDocParts = (hasDoc, hasDocDate, docVal, docDateVal) => {
   return { cols, vals };
 };
 
+const resolvePondAssignment = async (p, farmerSalespersonId, reqUser, transaction) => {
+  let spId = (p.assigned_salesperson_id !== undefined && p.assigned_salesperson_id !== null && p.assigned_salesperson_id !== '')
+    ? parseInt(p.assigned_salesperson_id, 10)
+    : null;
+  if (isNaN(spId)) spId = null;
+
+  if (!spId && reqUser?.role === 'sales_executive' && !p.id && (!farmerSalespersonId || Number(farmerSalespersonId) !== Number(reqUser.id))) {
+    spId = reqUser.id;
+  }
+
+  let mgrId = (p.assigned_manager_id !== undefined && p.assigned_manager_id !== null && p.assigned_manager_id !== '')
+    ? parseInt(p.assigned_manager_id, 10)
+    : null;
+  if (isNaN(mgrId)) mgrId = null;
+
+  if (!mgrId && spId) {
+    const [u] = await sequelize.query('SELECT manager_id FROM users WHERE id = ? LIMIT 1', {
+      replacements: [spId],
+      transaction,
+    });
+    if (u[0]?.manager_id) {
+      mgrId = u[0].manager_id;
+    }
+  }
+
+  const location = p.location && String(p.location).trim() ? String(p.location).trim() : null;
+  return { spId, mgrId, location };
+};
+
+const buildPondScopeClause = (userId, role, query = {}, pAlias = 'p', cAlias = 'c') => {
+  const clauses = [];
+  const replacements = [];
+
+  if (role === 'sales_executive') {
+    clauses.push(`(
+      COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) = ?
+      OR (${pAlias}.assigned_salesperson_id IS NULL AND ${cAlias}.assigned_salesperson_id IS NULL AND COALESCE(${pAlias}.created_by, ${cAlias}.created_by) = ?)
+    )`);
+    replacements.push(userId, userId);
+  } else if (role === 'sales_manager') {
+    if (query.scope === 'my_farmers') {
+      clauses.push(`(
+        COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) = ?
+        OR (
+          (COALESCE(${pAlias}.assigned_manager_id, ${cAlias}.assigned_manager_id) = ? OR COALESCE(${pAlias}.created_by, ${cAlias}.created_by) = ?)
+          AND (COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) IS NULL OR COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) = ?)
+        )
+      )`);
+      replacements.push(userId, userId, userId, userId);
+    } else if (query.scope === 'tech_exec_farmers' || query.scope === 'tech_farmers' || query.scope === 'farmers') {
+      clauses.push(`COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)`);
+      replacements.push(userId);
+    } else {
+      clauses.push(`(
+        COALESCE(${pAlias}.assigned_manager_id, ${cAlias}.assigned_manager_id) = ?
+        OR COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) = ?
+        OR COALESCE(${pAlias}.assigned_salesperson_id, ${cAlias}.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)
+        OR (${pAlias}.assigned_salesperson_id IS NULL AND ${pAlias}.assigned_manager_id IS NULL AND (${cAlias}.created_by = ? OR ${cAlias}.created_by IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)))
+        OR (${pAlias}.assigned_salesperson_id IS NULL AND ${pAlias}.assigned_manager_id IS NULL AND (${pAlias}.created_by = ? OR ${pAlias}.created_by IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)))
+      )`);
+      replacements.push(userId, userId, userId, userId, userId, userId, userId);
+    }
+  }
+
+  return {
+    sql: clauses.length ? clauses.join(' AND ') : '1=1',
+    replacements,
+  };
+};
+
+const canTechAccessClient = async (clientRow, userId, hasFarmerId) => {
+  const isAssigned = Number(clientRow.assigned_salesperson_id) === Number(userId);
+  const isUnassignedCreator = !clientRow.assigned_salesperson_id && Number(clientRow.created_by) === Number(userId);
+  if (isAssigned || isUnassignedCreator) return true;
+  const pondClientMatch = hasFarmerId ? '(client_id = ? OR farmer_id = ?)' : 'client_id = ?';
+  const repls = hasFarmerId ? [clientRow.id, clientRow.id, userId, userId] : [clientRow.id, userId, userId];
+  const [rows] = await sequelize.query(
+    `SELECT id FROM ponds WHERE ${pondClientMatch} AND deleted_at IS NULL AND (assigned_salesperson_id = ? OR (assigned_salesperson_id IS NULL AND created_by = ?)) LIMIT 1`,
+    { replacements: repls }
+  );
+  return Boolean(rows[0]);
+};
+
 const buildClientWhere = (query, userId, role) => {
   let where = 'c.deleted_at IS NULL';
   const replacements = [];
 
   if (role === 'sales_executive') {
-    where += ' AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-    replacements.push(userId, userId);
+    const pondScope = buildPondScopeClause(userId, role, query, 'ps', 'c');
+    where += ` AND (
+      EXISTS (SELECT 1 FROM ponds ps WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL AND ${pondScope.sql})
+      OR (
+        NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+        AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))
+      )
+    )`;
+    replacements.push(...pondScope.replacements, userId, userId);
   } else if (role === 'sales_manager') {
+    const pondScope = buildPondScopeClause(userId, role, query, 'ps', 'c');
+    let noPondFallback = '';
+    const fallbackRepls = [];
     if (query.scope === 'my_farmers') {
-      where += ' AND (c.assigned_salesperson_id = ? OR ((c.assigned_manager_id = ? OR c.created_by = ?) AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id = ?)))';
-      replacements.push(userId, userId, userId, userId);
+      noPondFallback = ' AND (c.assigned_salesperson_id = ? OR ((c.assigned_manager_id = ? OR c.created_by = ?) AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id = ?)))';
+      fallbackRepls.push(userId, userId, userId, userId);
     } else if (query.scope === 'tech_exec_farmers' || query.scope === 'tech_farmers' || query.scope === 'farmers') {
-      where += " AND c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)";
-      replacements.push(userId);
+      noPondFallback = " AND c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)";
+      fallbackRepls.push(userId);
     } else {
-      where += " AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL) OR c.created_by IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL))";
-      replacements.push(userId, userId, userId, userId, userId);
+      noPondFallback = " AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL) OR c.created_by IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL))";
+      fallbackRepls.push(userId, userId, userId, userId, userId);
     }
+    where += ` AND (
+      EXISTS (SELECT 1 FROM ponds ps WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL AND ${pondScope.sql})
+      OR (
+        NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+        ${noPondFallback}
+      )
+    )`;
+    replacements.push(...pondScope.replacements, ...fallbackRepls);
   }
 
   // Filter by Region
@@ -107,8 +229,19 @@ const buildClientWhere = (query, userId, role) => {
       )
       OR LOWER(TRIM(c.district)) = LOWER(TRIM(?))
       OR LOWER(TRIM(c.city)) = LOWER(TRIM(?))
+      OR EXISTS (
+        SELECT 1 FROM ponds pr
+        LEFT JOIN users pu ON pr.assigned_salesperson_id = pu.id AND pu.deleted_at IS NULL AND pu.status = 'active'
+        LEFT JOIN users pm ON COALESCE(pr.assigned_manager_id, pu.manager_id) = pm.id AND pm.deleted_at IS NULL AND pm.status = 'active'
+        WHERE (pr.client_id = c.id OR pr.farmer_id = c.id) AND pr.deleted_at IS NULL
+          AND (
+            LOWER(TRIM(pr.location)) = LOWER(TRIM(?))
+            OR LOWER(TRIM(pu.region)) = LOWER(TRIM(?))
+            OR LOWER(TRIM(pm.region)) = LOWER(TRIM(?))
+          )
+      )
     )`;
-    replacements.push(reg, reg, reg, reg, reg);
+    replacements.push(reg, reg, reg, reg, reg, reg, reg, reg);
   }
 
   // Filter by ASM (Sales Manager)
@@ -117,15 +250,31 @@ const buildClientWhere = (query, userId, role) => {
     where += ` AND (
       c.assigned_manager_id = ?
       OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM ponds pa
+        WHERE (pa.client_id = c.id OR pa.farmer_id = c.id) AND pa.deleted_at IS NULL
+          AND (
+            pa.assigned_manager_id = ?
+            OR pa.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND status = 'active' AND deleted_at IS NULL)
+          )
+      )
     )`;
-    replacements.push(asmId, asmId);
+    replacements.push(asmId, asmId, asmId, asmId);
   }
 
   // Filter by Tech (Sales Executive)
   const techId = query.tech_id || query.salesperson_id;
   if (techId) {
-    where += ' AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-    replacements.push(techId, techId);
+    where += ` AND (
+      c.assigned_salesperson_id = ?
+      OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?)
+      OR EXISTS (
+        SELECT 1 FROM ponds pt
+        WHERE (pt.client_id = c.id OR pt.farmer_id = c.id) AND pt.deleted_at IS NULL
+          AND COALESCE(pt.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+      )
+    )`;
+    replacements.push(techId, techId, techId);
   }
 
   // Filter by Farmer (Client)
@@ -140,9 +289,12 @@ const buildClientWhere = (query, userId, role) => {
   if (query.client_type) { where += ' AND c.client_type = ?'; replacements.push(query.client_type); }
   if (query.status) { where += ' AND c.status = ?'; replacements.push(query.status); }
   if (query.search) {
-    where += ' AND (c.company_name LIKE ? OR c.mobile LIKE ? OR c.email LIKE ? OR c.contact_person LIKE ?)';
+    where += ` AND (
+      c.company_name LIKE ? OR c.mobile LIKE ? OR c.email LIKE ? OR c.contact_person LIKE ?
+      OR EXISTS (SELECT 1 FROM ponds psearch WHERE (psearch.client_id = c.id OR psearch.farmer_id = c.id) AND psearch.deleted_at IS NULL AND psearch.location LIKE ?)
+    )`;
     const s = `%${query.search}%`;
-    replacements.push(s, s, s, s);
+    replacements.push(s, s, s, s, s);
   }
 
   return { where, replacements };
@@ -150,11 +302,14 @@ const buildClientWhere = (query, userId, role) => {
 
 const listClients = async (req, res) => {
   const { page, limit, offset } = getPagination(req.query);
+  await ensurePondAssignmentCols();
   const { where, replacements } = buildClientWhere(req.query, req.user.id, req.user.role);
 
   try {
     const docCols = await getPondDocCols();
     const pondClientMatch = docCols.hasFarmerId ? '(p.client_id = c.id OR p.farmer_id = c.id)' : 'p.client_id = c.id';
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
 
     const [[{ total }]] = await sequelize.query(
       `SELECT COUNT(*) as total FROM clients c WHERE ${where}`,
@@ -167,7 +322,35 @@ const listClients = async (req, res) => {
               c.area, c.village, c.farm_extent_acres, c.number_of_tanks, c.water_source,
               c.client_type, c.status, c.created_at,
               c.assigned_salesperson_id, c.assigned_manager_id, c.created_by,
-              sp.full_name as salesperson_name, m.full_name as manager_name,
+              COALESCE(
+                NULLIF((
+                  SELECT GROUP_CONCAT(DISTINCT psp.full_name ORDER BY psp.full_name SEPARATOR ', ')
+                  FROM ponds p
+                  JOIN users psp ON psp.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) AND psp.status = 'active' AND psp.deleted_at IS NULL
+                  WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+                ), ''),
+                sp.full_name
+              ) as salesperson_name,
+              COALESCE(
+                NULLIF((
+                  SELECT GROUP_CONCAT(DISTINCT pm.full_name ORDER BY pm.full_name SEPARATOR ', ')
+                  FROM ponds p
+                  LEFT JOIN users psp ON psp.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) AND psp.status = 'active' AND psp.deleted_at IS NULL
+                  JOIN users pm ON pm.id = COALESCE(p.assigned_manager_id, psp.manager_id, c.assigned_manager_id) AND pm.status = 'active' AND pm.deleted_at IS NULL
+                  WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+                ), ''),
+                m.full_name
+              ) as manager_name,
+              (
+                SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(p.location), '') ORDER BY p.id SEPARATOR ', ')
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+              ) as tank_locations,
+              (
+                SELECT COUNT(DISTINCT p.id)
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+              ) as scoped_tanks_count,
               (
                 SELECT GROUP_CONCAT(DISTINCT TRIM(p.dealer_name) SEPARATOR ', ')
                 FROM ponds p
@@ -175,16 +358,92 @@ const listClients = async (req, res) => {
                   AND p.deleted_at IS NULL
                   AND p.dealer_name IS NOT NULL
                   AND TRIM(p.dealer_name) != ''
+                  ${pondScopeSql}
               ) as dealer_name
        FROM clients c
        LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id AND sp.status = 'active'
        LEFT JOIN users m ON c.assigned_manager_id = m.id AND m.status = 'active'
        WHERE ${where}
        ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?`,
-      { replacements: [...replacements, limit, offset] }
+      {
+        replacements: [
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...replacements,
+          limit,
+          offset,
+        ],
+      }
     );
 
-    return sendPaginated(res, 'Clients fetched', clients, buildMeta(total, page, limit));
+    const normalized = clients.map((c) => {
+      const scopedCount = Number(c.scoped_tanks_count || 0);
+      return {
+        ...c,
+        number_of_tanks: scopedCount > 0 ? scopedCount : (c.number_of_tanks || 0),
+      };
+    });
+
+    return sendPaginated(res, 'Clients fetched', normalized, buildMeta(total, page, limit));
+  } catch (err) {
+    return sendError(res, err.message, 500);
+  }
+};
+
+const lookupClients = async (req, res) => {
+  try {
+    await ensurePondAssignmentCols();
+    const docCols = await getPondDocCols();
+    const mobileRaw = String(req.query.mobile || '').replace(/\D/g, '');
+    const searchRaw = String(req.query.search || '').trim();
+    const idRaw = req.query.id ? parseInt(req.query.id, 10) : null;
+
+    if (!idRaw && mobileRaw.length < 5 && searchRaw.length < 3) {
+      return sendSuccess(res, 'Lookup results', []);
+    }
+
+    const conditions = [];
+    const replacements = [];
+    if (idRaw && !isNaN(idRaw)) {
+      conditions.push('c.id = ?');
+      replacements.push(idRaw);
+    }
+    if (mobileRaw.length >= 5) {
+      conditions.push("REPLACE(REPLACE(REPLACE(COALESCE(c.mobile, ''), ' ', ''), '-', ''), '+', '') LIKE ?");
+      replacements.push(`%${mobileRaw}%`);
+    }
+    if (searchRaw.length >= 3) {
+      conditions.push('c.company_name LIKE ?');
+      replacements.push(`%${searchRaw}%`);
+    }
+
+    const pondClientMatch = docCols.hasFarmerId ? '(p.client_id = c.id OR p.farmer_id = c.id)' : 'p.client_id = c.id';
+    const [rows] = await sequelize.query(
+      `SELECT c.id, c.company_name, c.mobile, c.area, c.village, c.city, c.status, c.number_of_tanks,
+              (
+                SELECT GROUP_CONCAT(DISTINCT COALESCE(p.tank_number, p.pond_name) ORDER BY p.id SEPARATOR ', ')
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL
+              ) as existing_tank_names,
+              (
+                SELECT COUNT(DISTINCT p.id)
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL
+              ) as active_ponds_count
+       FROM clients c
+       WHERE c.deleted_at IS NULL AND (${conditions.join(' OR ')})
+       ORDER BY c.company_name ASC
+       LIMIT 5`,
+      { replacements }
+    );
+
+    return sendSuccess(res, 'Lookup results', rows.map(r => ({
+      ...r,
+      number_of_tanks: Number(r.active_ponds_count || 0) || r.number_of_tanks || 0,
+    })));
   } catch (err) {
     return sendError(res, err.message, 500);
   }
@@ -202,12 +461,16 @@ const createClient = async (req, res) => {
   const t = await sequelize.transaction();
   try {
     const [existing] = await sequelize.query(
-      `SELECT id FROM clients WHERE (company_name = ? OR (mobile = ? AND mobile != '') OR (email = ? AND email != '')) AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id, company_name, mobile, area, village, city FROM clients WHERE (company_name = ? OR (mobile = ? AND mobile != '') OR (email = ? AND email != '')) AND deleted_at IS NULL LIMIT 1`,
       { replacements: [company_name, mobile || '', email || ''], transaction: t }
     );
     if (existing[0]) {
       await t.rollback();
-      return sendError(res, 'Client may already exist (duplicate name, mobile, or email)', 409);
+      return res.status(409).json({
+        success: false,
+        message: 'Farmer may already exist (duplicate name, mobile, or email). You can add your tank directly to this existing farmer.',
+        existing_client: existing[0],
+      });
     }
 
     const uuid = uuidv4();
@@ -287,12 +550,14 @@ const createClient = async (req, res) => {
         const docVal = (p.doc !== undefined && p.doc !== '' && p.doc !== null && !isNaN(p.doc)) ? Math.max(0, parseInt(p.doc, 10)) : null;
         const docDateVal = docVal !== null ? (p.doc_date && String(p.doc_date).trim() ? String(p.doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10)) : null;
         const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
+        const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t);
 
         await sequelize.query(
           `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
            salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-           culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
+           culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
+           location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
           {
             replacements: [
               pondUuid, clientId, clientId, pondName, p.tank_number || pondName, tankSize, tankSize, tankSize,
@@ -306,6 +571,7 @@ const createClient = async (req, res) => {
               p.feed_type || null,
               p.culture_type || null, p.water_type || p.water_source || null, p.water_source || p.water_type || null,
               latVal, lngVal, polyCoords, p.gps_address || null,
+              pondLocation, pondSpId, pondMgrId,
               p.status || 'active', p.remarks || null, req.user.id,
               ...docParts.vals
             ],
@@ -395,6 +661,9 @@ const createClient = async (req, res) => {
 
 const getClient = async (req, res) => {
   try {
+    await ensurePondAssignmentCols();
+    const docCols = await getPondDocCols();
+
     const [clients] = await sequelize.query(
       `SELECT c.*, sp.full_name as salesperson_name, m.full_name as manager_name
        FROM clients c
@@ -406,32 +675,37 @@ const getClient = async (req, res) => {
     if (!clients[0]) return sendError(res, 'Client not found', 404);
 
     if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(clients[0].assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !clients[0].assigned_salesperson_id && Number(clients[0].created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
+      const hasAccess = await canTechAccessClient(clients[0], req.user.id, docCols.hasFarmerId);
+      if (!hasAccess) {
         return sendError(res, 'Access denied: not your client', 403);
       }
     }
 
     const client = clients[0];
 
-    // Data isolation
-    if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(client.assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !client.assigned_salesperson_id && Number(client.created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
-        return sendError(res, 'Access denied: not your client', 403);
-      }
-    }
-
   try {
-    const docCols = await getPondDocCols();
-    const pondWhere = docCols.hasFarmerId ? '(client_id = ? OR farmer_id = ?)' : 'client_id = ?';
+    const pondWhere = docCols.hasFarmerId ? '(p.client_id = ? OR p.farmer_id = ?)' : 'p.client_id = ?';
     const pondReplacements = docCols.hasFarmerId ? [req.params.id, req.params.id] : [req.params.id];
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+
     const [ponds] = await sequelize.query(
-      `SELECT *, ${pondAreaExpr(docCols)}, ${pondCurrentDocExpr(docCols, 'ponds', 'current_doc').replace(/\bponds\./g, '')}
-       FROM ponds WHERE ${pondWhere} AND deleted_at IS NULL ORDER BY id ASC`,
-      { replacements: pondReplacements }
+      `SELECT p.*, ${pondAreaExpr(docCols, 'p')}, ${pondCurrentDocExpr(docCols, 'p', 'current_doc')},
+              COALESCE(p_sp.full_name, c_sp.full_name) as salesperson_name,
+              COALESCE(p_m.full_name, p_sp_m.full_name, c_m.full_name, c_sp_m.full_name) as manager_name,
+              COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) as effective_salesperson_id,
+              COALESCE(p.assigned_manager_id, p_sp.manager_id, c.assigned_manager_id, c_sp.manager_id) as effective_manager_id
+       FROM ponds p
+       JOIN clients c ON c.id = ?
+       LEFT JOIN users p_sp ON p.assigned_salesperson_id = p_sp.id AND p_sp.status = 'active' AND p_sp.deleted_at IS NULL
+       LEFT JOIN users p_m ON p.assigned_manager_id = p_m.id AND p_m.status = 'active' AND p_m.deleted_at IS NULL
+       LEFT JOIN users p_sp_m ON p_sp.manager_id = p_sp_m.id AND p_sp_m.status = 'active' AND p_sp_m.deleted_at IS NULL
+       LEFT JOIN users c_sp ON c.assigned_salesperson_id = c_sp.id AND c_sp.status = 'active' AND c_sp.deleted_at IS NULL
+       LEFT JOIN users c_m ON c.assigned_manager_id = c_m.id AND c_m.status = 'active' AND c_m.deleted_at IS NULL
+       LEFT JOIN users c_sp_m ON c_sp.manager_id = c_sp_m.id AND c_sp_m.status = 'active' AND c_sp_m.deleted_at IS NULL
+       WHERE ${pondWhere} AND p.deleted_at IS NULL ${pondScopeSql}
+       ORDER BY p.id ASC`,
+      { replacements: [req.params.id, ...pondReplacements, ...pondScope.replacements] }
     );
 
     if (ponds && ponds.length > 0) {
@@ -604,9 +878,9 @@ const updateClient = async (req, res) => {
     const cur = existing[0];
 
     if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(cur.assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !cur.assigned_salesperson_id && Number(cur.created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
+      const pondColsCheck = await getPondDocCols();
+      const hasAccess = await canTechAccessClient(cur, req.user.id, pondColsCheck.hasFarmerId);
+      if (!hasAccess) {
         await t.rollback();
         return sendError(res, 'Access denied: not your client', 403);
       }
@@ -726,11 +1000,13 @@ const updateClient = async (req, res) => {
 
         if (p.id) {
           activePondIds.push(p.id);
+          const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t);
           await sequelize.query(
             `UPDATE ponds SET pond_name=?, tank_number=?, area=?, area_acres=?, tank_size=?,
              salinity=?, soil_type=?, hatchery_name=?, brooder=?, dealer_name=?, seed_date=?,
              stocking_quantity_lakhs=?, feed_type=?, culture_type=?, water_type=?, water_source=?,
-             latitude=?, longitude=?, polygon_coordinates=?, gps_address=?, status=?, remarks=?${docSet},
+             latitude=?, longitude=?, polygon_coordinates=?, gps_address=?,
+             location=?, assigned_salesperson_id=?, assigned_manager_id=?, status=?, remarks=?${docSet},
              updated_at=NOW()
              WHERE id=? AND (client_id=? OR farmer_id=?) AND deleted_at IS NULL`,
             {
@@ -746,6 +1022,7 @@ const updateClient = async (req, res) => {
                 p.feed_type || null,
                 p.culture_type || null, p.water_type || p.water_source || null, p.water_source || p.water_type || null,
                 latVal, lngVal, polyCoords, p.gps_address || null,
+                pondLocation, pondSpId, pondMgrId,
                 p.status || 'active', p.remarks || null,
                 ...docRepls,
                 p.id, req.params.id, req.params.id
@@ -755,11 +1032,13 @@ const updateClient = async (req, res) => {
           );
         } else {
           const pondUuid = uuidv4();
+          const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t);
           const [insertRes] = await sequelize.query(
             `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
              salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-             culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
+             culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
+             location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
             {
               replacements: [
                 pondUuid, req.params.id, req.params.id, pondName, p.tank_number || pondName, tankSize, tankSize, tankSize,
@@ -773,6 +1052,7 @@ const updateClient = async (req, res) => {
                 p.feed_type || null,
                 p.culture_type || null, p.water_type || p.water_source || null, p.water_source || p.water_type || null,
                 latVal, lngVal, polyCoords, p.gps_address || null,
+                pondLocation, pondSpId, pondMgrId,
                 p.status || 'active', p.remarks || null, req.user.id,
                 ...docParts.vals
               ],
@@ -784,17 +1064,35 @@ const updateClient = async (req, res) => {
         }
       }
 
+      // Only remove ponds within the caller's scope so split-tech/split-ASM farmers never lose sibling tanks
+      const deleteScope = buildPondScopeClause(req.user.id, req.user.role, {}, 'p_del', 'c_del');
+      const deleteScopeSql = deleteScope.sql === '1=1'
+        ? ''
+        : `AND id IN (SELECT id FROM (SELECT p_del.id FROM ponds p_del JOIN clients c_del ON c_del.id = ? WHERE (p_del.client_id=? OR p_del.farmer_id=?) AND p_del.deleted_at IS NULL AND ${deleteScope.sql}) as scoped_del)`;
+      const deleteScopeRepls = deleteScope.sql === '1=1'
+        ? []
+        : [req.params.id, req.params.id, req.params.id, ...deleteScope.replacements];
+
       if (activePondIds.length > 0) {
         await sequelize.query(
-          `UPDATE ponds SET deleted_at=NOW() WHERE (client_id=? OR farmer_id=?) AND id NOT IN (${activePondIds.map(() => '?').join(',')}) AND deleted_at IS NULL`,
-          { replacements: [req.params.id, req.params.id, ...activePondIds], transaction: t }
+          `UPDATE ponds SET deleted_at=NOW() WHERE (client_id=? OR farmer_id=?) AND id NOT IN (${activePondIds.map(() => '?').join(',')}) AND deleted_at IS NULL ${deleteScopeSql}`,
+          { replacements: [req.params.id, req.params.id, ...activePondIds, ...deleteScopeRepls], transaction: t }
         );
       } else {
         await sequelize.query(
-          `UPDATE ponds SET deleted_at=NOW() WHERE (client_id=? OR farmer_id=?) AND deleted_at IS NULL`,
-          { replacements: [req.params.id, req.params.id], transaction: t }
+          `UPDATE ponds SET deleted_at=NOW() WHERE (client_id=? OR farmer_id=?) AND deleted_at IS NULL ${deleteScopeSql}`,
+          { replacements: [req.params.id, req.params.id, ...deleteScopeRepls], transaction: t }
         );
       }
+
+      const [[{ totalActivePonds }]] = await sequelize.query(
+        `SELECT COUNT(*) as totalActivePonds FROM ponds WHERE (client_id=? OR farmer_id=?) AND deleted_at IS NULL`,
+        { replacements: [req.params.id, req.params.id], transaction: t }
+      );
+      await sequelize.query(
+        `UPDATE clients SET number_of_tanks = ? WHERE id = ?`,
+        { replacements: [Number(totalActivePonds || 0), req.params.id], transaction: t }
+      );
     }
 
     // Update in farmers table as well
@@ -852,6 +1150,9 @@ const updateClient = async (req, res) => {
 const getClientProfile = async (req, res) => {
   const clientId = req.params.id;
   try {
+    await ensurePondAssignmentCols();
+    const docCols = await getPondDocCols();
+
     const [clients] = await sequelize.query(
       `SELECT c.*, sp.full_name as salesperson_name, m.full_name as manager_name
        FROM clients c
@@ -861,6 +1162,13 @@ const getClientProfile = async (req, res) => {
       { replacements: [clientId] }
     );
     if (!clients[0]) return sendError(res, 'Client not found', 404);
+
+    if (req.user.role === 'sales_executive') {
+      const hasAccess = await canTechAccessClient(clients[0], req.user.id, docCols.hasFarmerId);
+      if (!hasAccess) {
+        return sendError(res, 'Access denied: not your client', 403);
+      }
+    }
 
     const [[{ visit_count }]] = await sequelize.query(
       'SELECT COUNT(*) as visit_count FROM visits WHERE client_id = ? AND deleted_at IS NULL',
@@ -874,13 +1182,27 @@ const getClientProfile = async (req, res) => {
 
     let ponds = [];
     try {
-      const docCols = await getPondDocCols();
-      const pondWhere = docCols.hasFarmerId ? '(client_id = ? OR farmer_id = ?)' : 'client_id = ?';
+      const pondWhere = docCols.hasFarmerId ? '(p.client_id = ? OR p.farmer_id = ?)' : 'p.client_id = ?';
       const pondReplacements = docCols.hasFarmerId ? [req.params.id, req.params.id] : [req.params.id];
+      const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+      const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
       [ponds] = await sequelize.query(
-        `SELECT *, ${pondAreaExpr(docCols)}, ${pondCurrentDocExpr(docCols, 'ponds', 'current_doc').replace(/\bponds\./g, '')}
-         FROM ponds WHERE ${pondWhere} AND deleted_at IS NULL ORDER BY id ASC`,
-        { replacements: pondReplacements }
+        `SELECT p.*, ${pondAreaExpr(docCols, 'p')}, ${pondCurrentDocExpr(docCols, 'p', 'current_doc')},
+                COALESCE(p_sp.full_name, c_sp.full_name) as salesperson_name,
+                COALESCE(p_m.full_name, p_sp_m.full_name, c_m.full_name, c_sp_m.full_name) as manager_name,
+                COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) as effective_salesperson_id,
+                COALESCE(p.assigned_manager_id, p_sp.manager_id, c.assigned_manager_id, c_sp.manager_id) as effective_manager_id
+         FROM ponds p
+         JOIN clients c ON c.id = ?
+         LEFT JOIN users p_sp ON p.assigned_salesperson_id = p_sp.id AND p_sp.status = 'active' AND p_sp.deleted_at IS NULL
+         LEFT JOIN users p_m ON p.assigned_manager_id = p_m.id AND p_m.status = 'active' AND p_m.deleted_at IS NULL
+         LEFT JOIN users p_sp_m ON p_sp.manager_id = p_sp_m.id AND p_sp_m.status = 'active' AND p_sp_m.deleted_at IS NULL
+         LEFT JOIN users c_sp ON c.assigned_salesperson_id = c_sp.id AND c_sp.status = 'active' AND c_sp.deleted_at IS NULL
+         LEFT JOIN users c_m ON c.assigned_manager_id = c_m.id AND c_m.status = 'active' AND c_m.deleted_at IS NULL
+         LEFT JOIN users c_sp_m ON c_sp.manager_id = c_sp_m.id AND c_sp_m.status = 'active' AND c_sp_m.deleted_at IS NULL
+         WHERE ${pondWhere} AND p.deleted_at IS NULL ${pondScopeSql}
+         ORDER BY p.id ASC`,
+        { replacements: [req.params.id, ...pondReplacements, ...pondScope.replacements] }
       );
       for (const pond of ponds) {
         let hasFinalHarvest = pond.status === 'harvested';
@@ -941,9 +1263,16 @@ const getClientProfile = async (req, res) => {
     }
     const total_acres = ponds.reduce((acc, p) => acc + (parseFloat(p.area_acres) || 0), 0);
     const active_ponds = ponds.filter(p => p.status === 'active').length;
+    const uniqueSalespersons = Array.from(new Set(ponds.map(p => p.salesperson_name).filter(Boolean)));
+    const uniqueManagers = Array.from(new Set(ponds.map(p => p.manager_name).filter(Boolean)));
+    const uniqueLocations = Array.from(new Set(ponds.map(p => p.location).filter(Boolean)));
 
     return sendSuccess(res, 'Client profile fetched', {
       ...clients[0],
+      salesperson_name: uniqueSalespersons.length ? uniqueSalespersons.join(', ') : clients[0].salesperson_name,
+      manager_name: uniqueManagers.length ? uniqueManagers.join(', ') : clients[0].manager_name,
+      tank_locations: uniqueLocations.join(', '),
+      number_of_tanks: ponds.length > 0 ? ponds.length : (clients[0].number_of_tanks || 0),
       ponds,
       stats: {
         visit_count,
@@ -1036,25 +1365,37 @@ const importClients = async (req, res) => {
 
 const listPonds = async (req, res) => {
   try {
+    await ensurePondAssignmentCols();
+    const docCols = await getPondDocCols();
+    const [c] = await sequelize.query(
+      'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      { replacements: [req.params.id] }
+    );
+    if (!c[0]) return sendError(res, 'Farmer not found', 404);
     if (req.user.role === 'sales_executive') {
-      const [c] = await sequelize.query(
-        'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
-        { replacements: [req.params.id] }
-      );
-      if (!c[0]) return sendError(res, 'Farmer not found', 404);
-      const isAssigned = Number(c[0].assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
+      const hasAccess = await canTechAccessClient(c[0], req.user.id, docCols.hasFarmerId);
+      if (!hasAccess) {
         return sendError(res, 'Access denied: not your client', 403);
       }
     }
-    const docCols = await getPondDocCols();
-    const pondWhere = docCols.hasFarmerId ? '(client_id = ? OR farmer_id = ?)' : 'client_id = ?';
+    const pondWhere = docCols.hasFarmerId ? '(p.client_id = ? OR p.farmer_id = ?)' : 'p.client_id = ?';
     const pondReplacements = docCols.hasFarmerId ? [req.params.id, req.params.id] : [req.params.id];
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
     const [ponds] = await sequelize.query(
-      `SELECT *, ${pondAreaExpr(docCols)}, ${pondCurrentDocExpr(docCols, 'ponds', 'current_doc').replace(/\bponds\./g, '')}
-       FROM ponds WHERE ${pondWhere} AND deleted_at IS NULL ORDER BY id ASC`,
-      { replacements: pondReplacements }
+      `SELECT p.*, ${pondAreaExpr(docCols, 'p')}, ${pondCurrentDocExpr(docCols, 'p', 'current_doc')},
+              COALESCE(p_sp.full_name, c_sp.full_name) as salesperson_name,
+              COALESCE(p_m.full_name, p_sp_m.full_name, c_m.full_name, c_sp_m.full_name) as manager_name
+       FROM ponds p
+       JOIN clients c ON c.id = ?
+       LEFT JOIN users p_sp ON p.assigned_salesperson_id = p_sp.id AND p_sp.status = 'active' AND p_sp.deleted_at IS NULL
+       LEFT JOIN users p_m ON p.assigned_manager_id = p_m.id AND p_m.status = 'active' AND p_m.deleted_at IS NULL
+       LEFT JOIN users p_sp_m ON p_sp.manager_id = p_sp_m.id AND p_sp_m.status = 'active' AND p_sp_m.deleted_at IS NULL
+       LEFT JOIN users c_sp ON c.assigned_salesperson_id = c_sp.id AND c_sp.status = 'active' AND c_sp.deleted_at IS NULL
+       LEFT JOIN users c_m ON c.assigned_manager_id = c_m.id AND c_m.status = 'active' AND c_m.deleted_at IS NULL
+       LEFT JOIN users c_sp_m ON c_sp.manager_id = c_sp_m.id AND c_sp_m.status = 'active' AND c_sp_m.deleted_at IS NULL
+       WHERE ${pondWhere} AND p.deleted_at IS NULL ${pondScopeSql} ORDER BY p.id ASC`,
+      { replacements: [req.params.id, ...pondReplacements, ...pondScope.replacements] }
     );
     return sendSuccess(res, 'Ponds fetched', ponds);
   } catch (err) {
@@ -1066,25 +1407,20 @@ const createPond = async (req, res) => {
   const {
     pond_name, tank_number, area_acres, tank_size, salinity, soil_type,
     hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-    culture_type, water_type, latitude, longitude, gps_address, status, remarks, doc, doc_date
+    culture_type, water_type, latitude, longitude, gps_address,
+    location, assigned_salesperson_id, assigned_manager_id,
+    status, remarks, doc, doc_date
   } = req.body;
   const finalName = tank_number || pond_name;
   if (!finalName) return sendError(res, 'Tank number or name is required', 400);
 
   try {
+    const pondCols = await getPondDocCols();
     const [clientRows] = await sequelize.query(
       'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       { replacements: [req.params.id] }
     );
     if (!clientRows[0]) return sendError(res, 'Farmer not found', 404);
-
-    if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(clientRows[0].assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !clientRows[0].assigned_salesperson_id && Number(clientRows[0].created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
-        return sendError(res, 'Access denied: not your client', 403);
-      }
-    }
 
     const uuid = uuidv4();
     const finalSize = (tank_size !== undefined && tank_size !== '' && !isNaN(tank_size)) ? parseFloat(tank_size) : ((area_acres && !isNaN(area_acres)) ? parseFloat(area_acres) : null);
@@ -1096,14 +1432,20 @@ const createPond = async (req, res) => {
     const polyCoords = req.body.polygon_coordinates ? (typeof req.body.polygon_coordinates === 'string' ? req.body.polygon_coordinates : JSON.stringify(req.body.polygon_coordinates)) : null;
     const docVal = (doc !== undefined && doc !== '' && doc !== null && !isNaN(doc)) ? Math.max(0, parseInt(doc, 10)) : null;
     const docDateVal = docVal !== null ? (doc_date && String(doc_date).trim() ? String(doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10)) : null;
-    const pondCols = await getPondDocCols();
     const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
+    const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(
+      { location, assigned_salesperson_id, assigned_manager_id },
+      clientRows[0].assigned_salesperson_id,
+      req.user,
+      null
+    );
 
     const [result] = await sequelize.query(
       `INSERT INTO ponds (uuid, farmer_id, client_id, pond_name, tank_number, area, area_acres, tank_size,
        salinity, soil_type, hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-       culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
+       culture_type, water_type, water_source, latitude, longitude, polygon_coordinates, gps_address,
+       location, assigned_salesperson_id, assigned_manager_id, status, remarks, created_by${docParts.cols.length ? ', ' + docParts.cols.join(', ') : ''})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${docParts.cols.length ? ', ' + docParts.cols.map(() => '?').join(', ') : ''})`,
       {
         replacements: [
           uuid, req.params.id, req.params.id, finalName, tank_number || finalName, finalSize, finalSize, finalSize,
@@ -1116,12 +1458,21 @@ const createPond = async (req, res) => {
           stockQty,
           feed_type || null,
           culture_type || null, water_type || null, water_type || null,
-          latVal, lngVal, polyCoords, gps_address || null, status || 'active', remarks || null, req.user.id,
+          latVal, lngVal, polyCoords, gps_address || null,
+          pondLocation, pondSpId, pondMgrId, status || 'active', remarks || null, req.user.id,
           ...docParts.vals
         ]
       }
     );
     const id = typeof result === 'number' ? result : (result?.insertId || result);
+    const [[{ totalActivePonds }]] = await sequelize.query(
+      'SELECT COUNT(*) as totalActivePonds FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL',
+      { replacements: [req.params.id, req.params.id] }
+    );
+    await sequelize.query(
+      'UPDATE clients SET number_of_tanks = ? WHERE id = ?',
+      { replacements: [Number(totalActivePonds || 0), req.params.id] }
+    );
     return sendSuccess(res, 'Tank created successfully', { id, uuid, pond_name: finalName }, 201);
   } catch (err) {
     return sendError(res, err.message, 500);
@@ -1132,28 +1483,32 @@ const updatePond = async (req, res) => {
   const {
     pond_name, tank_number, area_acres, tank_size, salinity, soil_type,
     hatchery_name, brooder, dealer_name, seed_date, stocking_quantity_lakhs, feed_type,
-    culture_type, water_type, latitude, longitude, gps_address, status, remarks, doc, doc_date
+    culture_type, water_type, latitude, longitude, gps_address,
+    location, assigned_salesperson_id, assigned_manager_id,
+    status, remarks, doc, doc_date
   } = req.body;
   try {
+    const pondCols = await getPondDocCols();
     const [clientRows] = await sequelize.query(
       'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
       { replacements: [req.params.id] }
     );
     if (!clientRows[0]) return sendError(res, 'Farmer not found', 404);
 
-    if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(clientRows[0].assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !clientRows[0].assigned_salesperson_id && Number(clientRows[0].created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
-        return sendError(res, 'Access denied: not your client', 403);
-      }
-    }
-
     const [existing] = await sequelize.query(
-      'SELECT id FROM ponds WHERE id = ? AND (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL LIMIT 1',
+      'SELECT * FROM ponds WHERE id = ? AND (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL LIMIT 1',
       { replacements: [req.params.pondId, req.params.id, req.params.id] }
     );
     if (!existing[0]) return sendError(res, 'Tank not found', 404);
+
+    if (req.user.role === 'sales_executive') {
+      const effectiveSp = existing[0].assigned_salesperson_id ?? clientRows[0].assigned_salesperson_id;
+      const isTankAssigned = Number(effectiveSp) === Number(req.user.id);
+      const isUnassignedCreator = !effectiveSp && Number(existing[0].created_by || clientRows[0].created_by) === Number(req.user.id);
+      if (!isTankAssigned && !isUnassignedCreator) {
+        return sendError(res, 'Access denied: not your tank', 403);
+      }
+    }
 
     const finalName = tank_number || pond_name || existing[0].pond_name;
     const finalSize = (tank_size !== undefined && tank_size !== '' && !isNaN(tank_size)) ? parseFloat(tank_size) : ((area_acres && !isNaN(area_acres)) ? parseFloat(area_acres) : null);
@@ -1165,7 +1520,6 @@ const updatePond = async (req, res) => {
 
     const docVal = (doc !== undefined && doc !== '' && doc !== null && !isNaN(doc)) ? Math.max(0, parseInt(doc, 10)) : null;
     const docDateVal = docVal !== null ? (doc_date && String(doc_date).trim() ? String(doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10)) : null;
-    const pondCols = await getPondDocCols();
     let docSet = '';
     let docRepls = [];
     if (pondCols.hasDoc) {
@@ -1176,12 +1530,24 @@ const updatePond = async (req, res) => {
         docRepls.push(docVal, docVal, docDateVal);
       }
     }
+    const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(
+      {
+        id: existing[0].id,
+        location: location !== undefined ? location : existing[0].location,
+        assigned_salesperson_id: assigned_salesperson_id !== undefined ? assigned_salesperson_id : existing[0].assigned_salesperson_id,
+        assigned_manager_id: assigned_manager_id !== undefined ? assigned_manager_id : existing[0].assigned_manager_id,
+      },
+      clientRows[0].assigned_salesperson_id,
+      req.user,
+      null
+    );
 
     await sequelize.query(
       `UPDATE ponds SET pond_name=?, tank_number=?, area=?, area_acres=?, tank_size=?,
        salinity=?, soil_type=?, hatchery_name=?, brooder=?, dealer_name=?, seed_date=?,
        stocking_quantity_lakhs=?, feed_type=?, culture_type=?, water_type=?, water_source=?,
-       latitude=?, longitude=?, gps_address=?, status=?, remarks=?${docSet},
+       latitude=?, longitude=?, gps_address=?,
+       location=?, assigned_salesperson_id=?, assigned_manager_id=?, status=?, remarks=?${docSet},
        updated_at=NOW()
        WHERE id=? AND (client_id=? OR farmer_id=?) AND deleted_at IS NULL`,
       {
@@ -1196,7 +1562,8 @@ const updatePond = async (req, res) => {
           stockQty,
           feed_type || null,
           culture_type || null, water_type || null, water_type || null,
-          latVal, lngVal, gps_address || null, status || 'active',
+          latVal, lngVal, gps_address || null,
+          pondLocation, pondSpId, pondMgrId, status || 'active',
           remarks || null,
           ...docRepls,
           req.params.pondId, req.params.id, req.params.id
@@ -1218,10 +1585,16 @@ const deletePond = async (req, res) => {
     if (!clientRows[0]) return sendError(res, 'Farmer not found', 404);
 
     if (req.user.role === 'sales_executive') {
-      const isAssigned = Number(clientRows[0].assigned_salesperson_id) === Number(req.user.id);
-      const isUnassignedCreator = !clientRows[0].assigned_salesperson_id && Number(clientRows[0].created_by) === Number(req.user.id);
+      const [pondRow] = await sequelize.query(
+        'SELECT assigned_salesperson_id, created_by FROM ponds WHERE id = ? AND (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL LIMIT 1',
+        { replacements: [req.params.pondId, req.params.id, req.params.id] }
+      );
+      if (!pondRow[0]) return sendError(res, 'Tank not found', 404);
+      const effectiveSp = pondRow[0].assigned_salesperson_id ?? clientRows[0].assigned_salesperson_id;
+      const isAssigned = Number(effectiveSp) === Number(req.user.id);
+      const isUnassignedCreator = !effectiveSp && Number(pondRow[0].created_by || clientRows[0].created_by) === Number(req.user.id);
       if (!isAssigned && !isUnassignedCreator) {
-        return sendError(res, 'Access denied: not your client', 403);
+        return sendError(res, 'Access denied: not your tank', 403);
       }
     }
 
@@ -1260,6 +1633,7 @@ const calculateDistanceMeters = (lat1, lon1, lat2, lon2) => {
 };
 
 const getMapLocations = async (req, res) => {
+  await ensurePondAssignmentCols();
   const { where, replacements } = buildClientWhere(req.query, req.user.id, req.user.role);
 
   try {
@@ -1279,12 +1653,36 @@ const getMapLocations = async (req, res) => {
     let ponds = [];
     if (clients.length > 0) {
       const clientIds = clients.map(c => c.id);
+      const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+      const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+      let extraFilterSql = '';
+      const extraFilterRepls = [];
+      if (req.query.tech_id || req.query.salesperson_id) {
+        const tid = req.query.tech_id || req.query.salesperson_id;
+        extraFilterSql += ' AND COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?';
+        extraFilterRepls.push(tid);
+      }
+      if (req.query.asm_id || req.query.manager_id) {
+        const aid = req.query.asm_id || req.query.manager_id;
+        extraFilterSql += ' AND (COALESCE(p.assigned_manager_id, p_sp.manager_id, c.assigned_manager_id, c_sp.manager_id) = ? OR COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) IN (SELECT id FROM users WHERE manager_id = ? AND status = \'active\' AND deleted_at IS NULL))';
+        extraFilterRepls.push(aid, aid);
+      }
+      if (req.query.region && String(req.query.region).trim()) {
+        const reg = String(req.query.region).trim();
+        extraFilterSql += ' AND (LOWER(TRIM(COALESCE(p.location, \'\'))) = LOWER(TRIM(?)) OR LOWER(TRIM(COALESCE(p_sp.region, p_m.region, c_sp.region, c_m.region, c.district, c.city, \'\'))) = LOWER(TRIM(?)))';
+        extraFilterRepls.push(reg, reg);
+      }
+
       const [pondRows] = await sequelize.query(
         `SELECT p.id, p.uuid, COALESCE(p.client_id, p.farmer_id) as client_id,
                 p.pond_name, p.tank_number, p.area, p.area_acres, p.tank_size,
                 p.salinity, p.soil_type, p.hatchery_name, p.brooder, p.seed_date,
                 p.stocking_quantity_lakhs, p.feed_type, p.culture_type, p.water_type,
-                p.latitude, p.longitude, p.gps_address, p.status, p.remarks,
+                p.latitude, p.longitude, p.gps_address, p.location,
+                p.assigned_salesperson_id, p.assigned_manager_id,
+                COALESCE(p_sp.full_name, c_sp.full_name) as salesperson_name,
+                COALESCE(p_m.full_name, p_sp_m.full_name, c_m.full_name, c_sp_m.full_name) as manager_name,
+                p.status, p.remarks,
                 v.id as latest_visit_id,
                 v.visit_date as test_date,
                 v.visit_time as test_time,
@@ -1295,6 +1693,13 @@ const getMapLocations = async (req, res) => {
                 r.name as tested_by_role,
                 r.display_name as tested_by_role_name
          FROM ponds p
+         JOIN clients c ON c.id = COALESCE(p.client_id, p.farmer_id)
+         LEFT JOIN users p_sp ON p.assigned_salesperson_id = p_sp.id AND p_sp.status = 'active' AND p_sp.deleted_at IS NULL
+         LEFT JOIN users p_m ON p.assigned_manager_id = p_m.id AND p_m.status = 'active' AND p_m.deleted_at IS NULL
+         LEFT JOIN users p_sp_m ON p_sp.manager_id = p_sp_m.id AND p_sp_m.status = 'active' AND p_sp_m.deleted_at IS NULL
+         LEFT JOIN users c_sp ON c.assigned_salesperson_id = c_sp.id AND c_sp.status = 'active' AND c_sp.deleted_at IS NULL
+         LEFT JOIN users c_m ON c.assigned_manager_id = c_m.id AND c_m.status = 'active' AND c_m.deleted_at IS NULL
+         LEFT JOIN users c_sp_m ON c_sp.manager_id = c_sp_m.id AND c_sp_m.status = 'active' AND c_sp_m.deleted_at IS NULL
          LEFT JOIN (
            SELECT v1.*
            FROM visits v1
@@ -1307,9 +1712,9 @@ const getMapLocations = async (req, res) => {
          ) v ON (v.tank_id = p.id OR (v.tank_number = p.pond_name AND v.client_id = p.client_id))
          LEFT JOIN users u ON v.salesperson_id = u.id
          LEFT JOIN roles r ON u.role_id = r.id
-         WHERE (p.client_id IN (?) OR p.farmer_id IN (?)) AND p.deleted_at IS NULL
+         WHERE (p.client_id IN (?) OR p.farmer_id IN (?)) AND p.deleted_at IS NULL ${pondScopeSql} ${extraFilterSql}
          ORDER BY p.pond_name ASC`,
-        { replacements: [clientIds, clientIds] }
+        { replacements: [clientIds, clientIds, ...pondScope.replacements, ...extraFilterRepls] }
       );
       ponds = pondRows.map(p => {
         const dist = calculateDistanceMeters(p.latitude, p.longitude, p.test_latitude, p.test_longitude);
@@ -1330,24 +1735,19 @@ const getMapLocations = async (req, res) => {
 
 const listHarvestedTanks = async (req, res) => {
   try {
+    await ensurePondAssignmentCols();
     const { search, district, culture_type, harvest_type, region, asm_id, tech_id, farmer_id, client_id } = req.query;
 
-    let scopingClause = '';
-    const replacements = [];
-
-    if (req.user.role === 'sales_executive') {
-      scopingClause = 'AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-      replacements.push(req.user.id, req.user.id);
-    } else if (req.user.role === 'sales_manager') {
-      scopingClause = 'AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR p.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
-      replacements.push(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id);
-    }
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const scopingClause = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+    const replacements = [...pondScope.replacements];
 
     let filterClause = '';
     if (search) {
       filterClause += ` AND (
         p.pond_name LIKE ? OR 
         p.tank_number LIKE ? OR 
+        p.location LIKE ? OR
         c.company_name LIKE ? OR 
         c.contact_person LIKE ? OR 
         c.mobile LIKE ? OR 
@@ -1355,7 +1755,7 @@ const listHarvestedTanks = async (req, res) => {
         c.district LIKE ?
       )`;
       const s = `%${search.trim()}%`;
-      replacements.push(s, s, s, s, s, s, s);
+      replacements.push(s, s, s, s, s, s, s, s);
     }
 
     if (district) {
@@ -1369,17 +1769,17 @@ const listHarvestedTanks = async (req, res) => {
     }
 
     if (region && String(region).trim()) {
-      filterClause += " AND (LOWER(TRIM(COALESCE(u.region, m.region, c.district, c.city, ''))) = LOWER(TRIM(?)))";
-      replacements.push(String(region).trim());
+      filterClause += " AND (LOWER(TRIM(COALESCE(p.location, u.region, pm.region, cm.region, sm.region, c.district, c.city, ''))) = LOWER(TRIM(?)) OR LOWER(TRIM(COALESCE(u.region, pm.region, cm.region, sm.region, c.district, c.city, ''))) = LOWER(TRIM(?)))";
+      replacements.push(String(region).trim(), String(region).trim());
     }
 
     if (asm_id) {
-      filterClause += " AND (c.assigned_manager_id = ? OR u.manager_id = ?)";
+      filterClause += " AND (COALESCE(p.assigned_manager_id, u.manager_id, c.assigned_manager_id) = ? OR u.manager_id = ?)";
       replacements.push(asm_id, asm_id);
     }
 
     if (tech_id) {
-      filterClause += " AND (c.assigned_salesperson_id = ? OR p.created_by = ? OR u.id = ?)";
+      filterClause += " AND (COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ? OR p.created_by = ? OR u.id = ?)";
       replacements.push(tech_id, tech_id, tech_id);
     }
 
@@ -1409,12 +1809,13 @@ const listHarvestedTanks = async (req, res) => {
         u.mobile as salesperson_phone,
         u.region as salesperson_region,
         c.area,
-        COALESCE(cm.id, sm.id) as manager_id,
-        COALESCE(cm.full_name, sm.full_name) as manager_name,
-        COALESCE(cm.region, sm.region) as manager_region
+        COALESCE(pm.id, cm.id, sm.id) as manager_id,
+        COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
+        COALESCE(pm.region, cm.region, sm.region) as manager_region
       FROM ponds p
       JOIN clients c ON c.id = COALESCE(p.client_id, p.farmer_id)
-      LEFT JOIN users u ON u.id = COALESCE(c.assigned_salesperson_id, p.created_by)
+      LEFT JOIN users u ON u.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id, p.created_by)
+      LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
       LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
       LEFT JOIN users sm ON sm.id = u.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
       WHERE p.deleted_at IS NULL AND c.deleted_at IS NULL
@@ -1549,24 +1950,19 @@ const listHarvestedTanks = async (req, res) => {
 
 
 const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
+  await ensurePondAssignmentCols();
   const { doc, search, feed_type, status, match_mode } = query;
 
-  let scopingClause = '';
-  const replacements = [];
-
-  if (user.role === 'sales_executive') {
-    scopingClause = 'AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-    replacements.push(user.id, user.id);
-  } else if (user.role === 'sales_manager') {
-    scopingClause = 'AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR p.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
-    replacements.push(user.id, user.id, user.id, user.id, user.id);
-  }
+  const pondScope = buildPondScopeClause(user.id, user.role, query, 'p', 'c');
+  const scopingClause = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+  const replacements = [...pondScope.replacements];
 
   let filterClause = '';
   if (search) {
     filterClause += ` AND (
       p.pond_name LIKE ? OR 
       p.tank_number LIKE ? OR 
+      p.location LIKE ? OR
       c.company_name LIKE ? OR 
       c.contact_person LIKE ? OR 
       c.mobile LIKE ? OR 
@@ -1574,7 +1970,7 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
       c.district LIKE ?
     )`;
     const s = `%${search.trim()}%`;
-    replacements.push(s, s, s, s, s, s, s);
+    replacements.push(s, s, s, s, s, s, s, s);
   }
 
   if (feed_type) {
@@ -1609,7 +2005,7 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
       ${pondCurrentDocExpr(docCols, 'p', 'current_doc')}
     FROM ponds p
     JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
-    LEFT JOIN users u ON (c.assigned_salesperson_id = u.id OR p.created_by = u.id)
+    LEFT JOIN users u ON u.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id, p.created_by)
     WHERE p.deleted_at IS NULL AND c.deleted_at IS NULL
       AND (
         p.status = 'harvested'
@@ -1837,24 +2233,18 @@ const exportFcrTanks = async (req, res) => {
 
 const listDealers = async (req, res) => {
   try {
+    await ensurePondAssignmentCols();
     const { search, region, area } = req.query;
 
-    let scopingClause = '';
-    const replacements = [];
-
-    if (req.user.role === 'sales_executive') {
-      scopingClause = 'AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-      replacements.push(req.user.id, req.user.id);
-    } else if (req.user.role === 'sales_manager') {
-      scopingClause = 'AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR p.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
-      replacements.push(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id);
-    }
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const scopingClause = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+    const replacements = [...pondScope.replacements];
 
     let searchClause = '';
     if (search && search.trim()) {
-      searchClause = 'AND (p.dealer_name LIKE ? OR c.company_name LIKE ? OR c.village LIKE ? OR c.district LIKE ? OR u.region LIKE ? OR u.area LIKE ?)';
+      searchClause = 'AND (p.dealer_name LIKE ? OR p.location LIKE ? OR c.company_name LIKE ? OR c.village LIKE ? OR c.district LIKE ? OR u.region LIKE ? OR u.area LIKE ?)';
       const s = `%${search.trim()}%`;
-      replacements.push(s, s, s, s, s, s);
+      replacements.push(s, s, s, s, s, s, s);
     }
 
     const docCols = await getPondDocCols();
@@ -1866,6 +2256,7 @@ const listDealers = async (req, res) => {
         p.id as pond_id,
         p.pond_name,
         p.tank_number,
+        p.location as pond_location,
         ${pondAreaExpr(docCols, 'p')},
         c.id as client_id,
         c.company_name,
@@ -1880,11 +2271,12 @@ const listDealers = async (req, res) => {
         u.full_name as salesperson_name,
         u.region as salesperson_region,
         u.area as salesperson_area,
-        COALESCE(cm.region, sm.region) as manager_region,
-        COALESCE(cm.area, sm.area) as manager_area
+        COALESCE(pm.region, cm.region, sm.region) as manager_region,
+        COALESCE(pm.area, cm.area, sm.area) as manager_area
       FROM ponds p
       JOIN clients c ON c.id = COALESCE(p.client_id, p.farmer_id)
-      LEFT JOIN users u ON u.id = COALESCE(c.assigned_salesperson_id, p.created_by)
+      LEFT JOIN users u ON u.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id, p.created_by)
+      LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
       LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
       LEFT JOIN users sm ON sm.id = u.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
       WHERE p.dealer_name IS NOT NULL 
@@ -1998,24 +2390,19 @@ const listDealers = async (req, res) => {
 
 
 const getCountTanksData = async (query = {}, user = {}) => {
+  await ensurePondAssignmentCols();
   const { count, region, area, search } = query;
 
-  let scopingClause = '';
-  const replacements = [];
-
-  if (user.role === 'sales_executive') {
-    scopingClause = 'AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-    replacements.push(user.id, user.id);
-  } else if (user.role === 'sales_manager') {
-    scopingClause = 'AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR p.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
-    replacements.push(user.id, user.id, user.id, user.id, user.id);
-  }
+  const pondScope = buildPondScopeClause(user.id, user.role, query, 'p', 'c');
+  const scopingClause = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+  const replacements = [...pondScope.replacements];
 
   let filterClause = '';
   if (search && search.trim()) {
     filterClause += ` AND (
       p.pond_name LIKE ? OR 
       p.tank_number LIKE ? OR 
+      p.location LIKE ? OR
       c.company_name LIKE ? OR 
       c.contact_person LIKE ? OR 
       c.mobile LIKE ? OR 
@@ -2025,7 +2412,7 @@ const getCountTanksData = async (query = {}, user = {}) => {
       u.area LIKE ?
     )`;
     const s = `%${search.trim()}%`;
-    replacements.push(s, s, s, s, s, s, s, s, s);
+    replacements.push(s, s, s, s, s, s, s, s, s, s);
   }
 
   const docCols = await getPondDocCols();
@@ -2049,12 +2436,13 @@ const getCountTanksData = async (query = {}, user = {}) => {
       u.mobile as salesperson_phone,
       u.region as salesperson_region,
       u.area as salesperson_area,
-      m.region as manager_region,
-      m.area as manager_area,
+      COALESCE(pm.region, m.region) as manager_region,
+      COALESCE(pm.area, m.area) as manager_area,
       ${pondCurrentDocExpr(docCols, 'p', 'current_doc')}
     FROM ponds p
     JOIN clients c ON (p.client_id = c.id OR p.farmer_id = c.id)
-    LEFT JOIN users u ON (c.assigned_salesperson_id = u.id OR p.created_by = u.id)
+    LEFT JOIN users u ON u.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id, p.created_by)
+    LEFT JOIN users pm ON p.assigned_manager_id = pm.id
     LEFT JOIN users m ON u.manager_id = m.id
     WHERE p.deleted_at IS NULL AND c.deleted_at IS NULL
     ${scopingClause}
@@ -2388,18 +2776,12 @@ const exportCountTanks = async (req, res) => {
 };
 
 const getSeedTanksData = async (query = {}, user = {}) => {
+  await ensurePondAssignmentCols();
   const { search, region, status, farmer_id } = query;
 
-  let scopingClause = '';
-  const replacements = [];
-
-  if (user.role === 'sales_executive') {
-    scopingClause = 'AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-    replacements.push(user.id, user.id);
-  } else if (user.role === 'sales_manager') {
-    scopingClause = 'AND (c.assigned_manager_id = ? OR c.assigned_salesperson_id = ? OR c.created_by = ? OR p.created_by = ? OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
-    replacements.push(user.id, user.id, user.id, user.id, user.id);
-  }
+  const pondScope = buildPondScopeClause(user.id, user.role, query, 'p', 'c');
+  const scopingClause = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+  const replacements = [...pondScope.replacements];
 
   const docCols = await getPondDocCols();
   const cCols = await getClientCols();
@@ -2466,11 +2848,12 @@ const getSeedTanksData = async (query = {}, user = {}) => {
       u.full_name as salesperson_name,
       u.mobile as salesperson_phone,
       u.region as salesperson_region,
-      m.region as manager_region,
+      COALESCE(pm.region, m.region) as manager_region,
       ${pondCurrentDocExpr(docCols, 'p', 'current_doc')}
     FROM ponds p
     JOIN clients c ON ${clientJoinOn}
-    LEFT JOIN users u ON (c.assigned_salesperson_id = u.id OR p.created_by = u.id)
+    LEFT JOIN users u ON u.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id, p.created_by)
+    LEFT JOIN users pm ON p.assigned_manager_id = pm.id
     LEFT JOIN users m ON u.manager_id = m.id
     WHERE p.deleted_at IS NULL AND c.deleted_at IS NULL
     ${scopingClause}
@@ -2781,6 +3164,7 @@ module.exports = {
   exportFcrTanks,
   listHarvestedTanks,
   listClients,
+  lookupClients,
   createClient,
   getClient,
   updateClient,

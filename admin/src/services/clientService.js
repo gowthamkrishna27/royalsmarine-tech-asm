@@ -2,6 +2,7 @@ import api from './api';
 
 export const clientService = {
   list: (params) => api.get('/clients', { params }),
+  lookup: (params) => api.get('/clients/lookup', { params }),
   getFilters: () => api.get('/visits/filters'),
   get: (id) => api.get(`/clients/${id}`),
   profile: (id) => api.get(`/clients/${id}/profile`),

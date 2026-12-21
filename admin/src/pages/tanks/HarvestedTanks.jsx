@@ -85,7 +85,10 @@ export default function HarvestedTanks() {
   const farmerOptions = useMemo(() => {
     let list = filterMeta?.farmers || [];
     if (techFilter) {
-      list = list.filter((f) => String(f.assigned_salesperson_id) === String(techFilter));
+      list = list.filter((f) =>
+        String(f.assigned_salesperson_id) === String(techFilter) ||
+        (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.map(String).includes(String(techFilter)))
+      );
     } else if (asmFilter) {
       const techIdsUnderAsm = new Set(
         (filterMeta?.techs || [])
@@ -95,10 +98,16 @@ export default function HarvestedTanks() {
       list = list.filter(
         (f) =>
           String(f.assigned_manager_id) === String(asmFilter) ||
-          techIdsUnderAsm.has(String(f.assigned_salesperson_id))
+          (Array.isArray(f.assigned_manager_ids) && f.assigned_manager_ids.map(String).includes(String(asmFilter))) ||
+          techIdsUnderAsm.has(String(f.assigned_salesperson_id)) ||
+          (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
       );
     } else if (regionFilter) {
-      list = list.filter((f) => (f.region || '').toLowerCase() === regionFilter.toLowerCase());
+      const rLow = regionFilter.toLowerCase();
+      list = list.filter((f) =>
+        (f.region || '').toLowerCase() === rLow ||
+        (Array.isArray(f.regions) && f.regions.some((r) => r.toLowerCase() === rLow))
+      );
     }
     return list.map((f) => ({
       value: String(f.id),
@@ -127,8 +136,10 @@ export default function HarvestedTanks() {
       }
     }
     if (farmerFilter && newRegion) {
+      const rLow = newRegion.toLowerCase();
       const curFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerFilter));
-      if (curFarmer && (curFarmer.region || '').toLowerCase() !== newRegion.toLowerCase()) {
+      const inReg = curFarmer && ((curFarmer.region || '').toLowerCase() === rLow || (Array.isArray(curFarmer.regions) && curFarmer.regions.some((r) => r.toLowerCase() === rLow)));
+      if (curFarmer && !inReg) {
         setFarmerFilter('');
       }
     }
@@ -151,11 +162,13 @@ export default function HarvestedTanks() {
           .map((t) => String(t.id))
       );
       const curFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerFilter));
-      if (
-        curFarmer &&
-        String(curFarmer.assigned_manager_id) !== String(newAsmId) &&
-        !techIdsUnderAsm.has(String(curFarmer.assigned_salesperson_id))
-      ) {
+      const matchesAsm = curFarmer && (
+        String(curFarmer.assigned_manager_id) === String(newAsmId) ||
+        (Array.isArray(curFarmer.assigned_manager_ids) && curFarmer.assigned_manager_ids.map(String).includes(String(newAsmId))) ||
+        techIdsUnderAsm.has(String(curFarmer.assigned_salesperson_id)) ||
+        (Array.isArray(curFarmer.assigned_salesperson_ids) && curFarmer.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
+      );
+      if (curFarmer && !matchesAsm) {
         setFarmerFilter('');
       }
     }
@@ -165,7 +178,11 @@ export default function HarvestedTanks() {
     setTechFilter(newTechId);
     if (farmerFilter && newTechId) {
       const curFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerFilter));
-      if (curFarmer && String(curFarmer.assigned_salesperson_id) !== String(newTechId)) {
+      const matchesTech = curFarmer && (
+        String(curFarmer.assigned_salesperson_id) === String(newTechId) ||
+        (Array.isArray(curFarmer.assigned_salesperson_ids) && curFarmer.assigned_salesperson_ids.map(String).includes(String(newTechId)))
+      );
+      if (curFarmer && !matchesTech) {
         setFarmerFilter('');
       }
     }

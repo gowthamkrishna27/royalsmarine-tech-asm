@@ -7,7 +7,7 @@ const { syncWeeklyTankTests } = require('../controllers/followupController');
 cron.schedule('0 0 * * *', async () => {
   logger.info('Running daily followup job...');
   try {
-    // 1. Sync mandatory weekly tank water tests (current week -> dues, skipped week -> overdues)
+    // 1. Reset prior-week non-admin/non-ASM follow-ups & sync current week's tank tests
     await syncWeeklyTankTests(true);
 
     // 2. Mark followups incomplete for > 1 week as overdue

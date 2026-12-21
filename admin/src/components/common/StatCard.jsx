@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
 
 const bgColors = {
-  'light-blue': 'bg-sky-50/70 border-sky-200/70 hover:border-sky-300',
-  'mint-green': 'bg-emerald-50/60 border-emerald-200/70 hover:border-emerald-300',
-  'soft-orange': 'bg-orange-50/60 border-orange-200/70 hover:border-orange-300',
+  'light-blue': 'bg-white border-gray-200',
+  'mint-green': 'bg-white border-gray-200',
+  'soft-orange': 'bg-white border-gray-200',
 };
 
 const iconTextColors = {

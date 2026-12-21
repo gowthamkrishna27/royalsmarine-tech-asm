@@ -92,9 +92,20 @@ export default function TopBar({ variant = 'field' }) {
 
   // ─── Admin variant (desktop-first, for admins / management) ──────────
   return (
-    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-20">
-      {/* Left: Greeting */}
+    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-20">
+      {/* Left: Back arrow + Greeting */}
       <div className="flex items-center gap-3">
+        {!isRoot && (
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label="Back"
+            title="Go back"
+            className="p-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 active:bg-gray-100 text-gray-600 hover:text-gray-900 transition flex items-center justify-center"
+          >
+            <ArrowLeftIcon className="w-4 h-4" />
+          </button>
+        )}
         <div className="hidden sm:block">
           <p className="text-sm font-semibold text-gray-900">
             Welcome, {user?.full_name?.split(' ')[0]}

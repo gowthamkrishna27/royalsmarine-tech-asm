@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { clientApi } from '../../services/api';
 import { PageSpinner } from '../../components/common/Spinner';
 import Pagination from '../../components/common/Pagination';
@@ -10,13 +10,16 @@ import EmptyState from '../../components/common/EmptyState';
 import Modal from '../../components/common/Modal';
 import { BuildingOfficeIcon, PlusIcon, ArrowDownTrayIcon, FunnelIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { downloadBlob } from '../../hooks/useApi';
+import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 import toast from 'react-hot-toast';
 
 const CLIENT_TYPE_COLOR = { existing_client: 'green', new_prospect: 'blue', retailer: 'orange', corporate: 'purple', distributor: 'indigo', government: 'yellow', other: 'gray' };
 
 export default function Clients() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
+  const limit = useViewportPageSize({ headerOffset: 285, rowHeight: 42, mobileHeaderOffset: 320, mobileRowHeight: 92, min: 5, max: 20 });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [region, setRegion] = useState('');
@@ -147,13 +150,17 @@ export default function Clients() {
   const [importResult, setImportResult] = useState(null);
   const fileRef = useRef();
 
+  useEffect(() => {
+    setPage(1);
+  }, [limit]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['clients', page, search, status, region, asmId, techId],
+    queryKey: ['clients', page, limit, search, status, region, asmId, techId],
     queryFn: () =>
       clientApi
         .list({
           page,
-          limit: 20,
+          limit,
           search: search || undefined,
           status: status || undefined,
           region: region || undefined,
@@ -326,7 +333,7 @@ export default function Clients() {
             <>
               {/* Desktop Table */}
               <div className="hidden sm:block table-container">
-                <table className="table min-w-[760px]">
+                <table className="table">
                   <thead>
                     <tr>
                       <th className="py-2.5 px-3">Farmer</th>
@@ -335,36 +342,46 @@ export default function Clients() {
                       <th className="py-2.5 px-3">Extent</th>
                       <th className="py-2.5 px-3">Tanks</th>
                       <th className="py-2.5 px-3">Dealer</th>
-                      <th className="py-2.5 px-3">Technitians</th>
+                      <th className="py-2.5 px-3">Tech Exec</th>
+                      <th className="py-2.5 px-3">ASM</th>
+                      <th className="py-2.5 px-3">Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(data?.data || []).map(c => {
-                      const loc = [
+                      const baseLoc = [
                         c.village,
                         c.area && c.area.toLowerCase() !== (c.village || '').toLowerCase() ? c.area : null
-                      ].filter(Boolean).join(', ') || c.city || '—';
+                      ].filter(Boolean).join(', ') || c.city || '';
+                      const loc = c.tank_locations
+                        ? Array.from(new Set([baseLoc, ...c.tank_locations.split(',').map(s => s.trim())].filter(Boolean))).join(', ')
+                        : (baseLoc || '—');
+                      const statusLabel = c.status === 'active' ? 'Active' : c.status === 'forcely_closed' ? 'Closed' : 'Inactive';
+                      const statusClass = c.status === 'active' ? 'text-gray-800' : c.status === 'forcely_closed' ? 'text-amber-700' : 'text-gray-400';
 
                       return (
-                        <tr key={c.id} className="hover:bg-blue-50/20 transition-colors">
+                        <tr
+                          key={c.id}
+                          onClick={() => navigate(`/clients/${c.id}`)}
+                          className="group cursor-pointer"
+                        >
                           <td className="py-2.5 px-3 font-medium text-gray-900 max-w-[210px]">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${c.status === 'active' ? 'bg-emerald-500' : 'bg-red-500'}`}
-                                title={c.status === 'active' ? 'Active' : (c.status === 'forcely_closed' ? 'Forcely Closed' : 'Inactive')}
-                              />
-                              <Link
-                                to={`/clients/${c.id}`}
-                                className="text-gray-900 hover:text-blue-600 hover:underline truncate block"
-                                title={c.company_name}
-                              >
-                                {c.company_name}
-                              </Link>
-                            </div>
+                            <Link
+                              to={`/clients/${c.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-gray-900 group-hover:text-blue-700 hover:underline truncate block"
+                              title={c.company_name}
+                            >
+                              {c.company_name}
+                            </Link>
                           </td>
                           <td className="py-2.5 px-3 text-xs text-gray-500 whitespace-nowrap font-mono">
                             {c.mobile ? (
-                              <a href={`tel:${c.mobile}`} className="hover:text-blue-600 hover:underline">
+                              <a
+                                href={`tel:${c.mobile}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="hover:text-blue-600 hover:underline"
+                              >
                                 {c.mobile}
                               </a>
                             ) : (
@@ -383,7 +400,7 @@ export default function Clients() {
                           </td>
                           <td className="py-2.5 px-3 whitespace-nowrap">
                             {c.number_of_tanks ? (
-                              <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded text-[11px] font-semibold bg-gray-100 text-gray-700">
+                              <span className="inline-flex items-center justify-center min-w-[22px] px-1.5 py-0.5 rounded text-[11px] font-semibold bg-gray-100 group-hover:bg-blue-100 text-gray-700 group-hover:text-blue-800">
                                 {c.number_of_tanks}
                               </span>
                             ) : (
@@ -393,8 +410,14 @@ export default function Clients() {
                           <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[160px] truncate" title={c.dealer_name || ''}>
                             {c.dealer_name || <span className="text-gray-300">—</span>}
                           </td>
-                          <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[150px] truncate" title={c.salesperson_name || ''}>
+                          <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[140px] truncate" title={c.salesperson_name || ''}>
                             {c.salesperson_name || <span className="text-gray-300">—</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[140px] truncate" title={c.manager_name || ''}>
+                            {c.manager_name || <span className="text-gray-300">—</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs font-medium whitespace-nowrap">
+                            <span className={statusClass}>{statusLabel}</span>
                           </td>
                         </tr>
                       );
@@ -406,22 +429,19 @@ export default function Clients() {
               {/* Mobile Cards */}
               <div className="sm:hidden divide-y divide-gray-100">
                 {(data?.data || []).map(c => {
-                  const loc = [
+                  const baseLoc = [
                     c.village,
                     c.area && c.area.toLowerCase() !== (c.village || '').toLowerCase() ? c.area : null
                   ].filter(Boolean).join(', ') || c.city || '';
+                  const loc = c.tank_locations
+                    ? Array.from(new Set([baseLoc, ...c.tank_locations.split(',').map(s => s.trim())].filter(Boolean))).join(', ')
+                    : baseLoc;
 
                   return (
-                    <Link to={`/clients/${c.id}`} key={c.id} className="block px-3.5 py-3 hover:bg-gray-50 active:bg-gray-100 transition">
+                    <Link to={`/clients/${c.id}`} key={c.id} className="group block px-3.5 py-3 active:bg-blue-50">
                       <div className="flex justify-between items-start gap-2">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${c.status === 'active' ? 'bg-emerald-500' : 'bg-red-500'}`}
-                              title={c.status === 'active' ? 'Active' : (c.status === 'forcely_closed' ? 'Forcely Closed' : 'Inactive')}
-                            />
-                            <p className="font-semibold text-sm text-gray-900 truncate">{c.company_name}</p>
-                          </div>
+                          <p className="font-semibold text-sm text-gray-900 truncate">{c.company_name}</p>
                           <div className="flex items-center gap-2 mt-1 text-xs text-gray-500">
                             {c.mobile && <span className="font-mono">{c.mobile}</span>}
                             {c.mobile && loc && <span className="text-gray-300">·</span>}
@@ -437,13 +457,21 @@ export default function Clients() {
                             {c.salesperson_name && (
                               <span className="text-gray-400 truncate">👤 {c.salesperson_name}</span>
                             )}
+                            {c.manager_name && (
+                              <span className="text-gray-400 truncate">· ASM: {c.manager_name}</span>
+                            )}
                           </div>
                         </div>
-                        {c.dealer_name && (
-                          <span className="text-[11px] font-medium text-gray-700 bg-gray-100 px-2 py-0.5 rounded shrink-0 max-w-[120px] truncate" title={c.dealer_name}>
-                            {c.dealer_name}
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span className={`text-[11px] font-medium ${c.status === 'active' ? 'text-gray-700' : c.status === 'forcely_closed' ? 'text-amber-700' : 'text-gray-400'}`}>
+                            {c.status === 'active' ? 'Active' : c.status === 'forcely_closed' ? 'Closed' : 'Inactive'}
                           </span>
-                        )}
+                          {c.dealer_name && (
+                            <span className="text-[11px] font-medium text-gray-700 bg-gray-100 px-2 py-0.5 rounded max-w-[120px] truncate" title={c.dealer_name}>
+                              {c.dealer_name}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </Link>
                   );

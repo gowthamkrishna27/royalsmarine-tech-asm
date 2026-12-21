@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useForm } from 'react-hook-form';
+import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 
 function CreateFollowupModal({ open, onClose, clients, users, currentUser, onCreate }) {
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm();
@@ -57,9 +58,14 @@ function CreateFollowupModal({ open, onClose, clients, users, currentUser, onCre
   }, [selectedClientId]);
 
   // Filter farmers assigned to the selected technical executive / ASM
+  const selectedExecUser = (users || []).find((u) => String(u.id) === String(selectedExecId));
   const filteredClients = (clients || []).filter((c) => {
     if (!selectedExecId) return false;
-    return String(c.assigned_salesperson_id) === String(selectedExecId);
+    if (String(c.assigned_salesperson_id) === String(selectedExecId)) return true;
+    if (selectedExecUser?.full_name && c.salesperson_name) {
+      return c.salesperson_name.toLowerCase().includes(selectedExecUser.full_name.toLowerCase());
+    }
+    return false;
   });
 
   const displayFarmers = showAllFarmers || filteredClients.length === 0
@@ -288,6 +294,7 @@ export default function Followups() {
   const qc = useQueryClient();
   const { user: currentUser, hasRole } = useAuth();
   const canCreate = hasRole('super_admin', 'admin', 'sales_manager', 'sales_executive');
+  const limit = useViewportPageSize({ headerOffset: 330, rowHeight: 48, mobileHeaderOffset: 360, mobileRowHeight: 110, min: 4, max: 20 });
   const canAssignUsers = hasRole('super_admin', 'admin', 'sales_manager');
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -432,12 +439,12 @@ export default function Followups() {
 
   // Queries
   const { data, isLoading } = useQuery({
-    queryKey: ['followups', page, status, region, asmId, techId, date],
+    queryKey: ['followups', page, limit, status, region, asmId, techId, date],
     queryFn: () =>
       followupApi
         .list({
           page,
-          limit: 20,
+          limit,
           status: status || undefined,
           region: region || undefined,
           asm_id: asmId || undefined,
