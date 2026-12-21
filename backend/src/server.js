@@ -166,6 +166,17 @@ app.listen(PORT, async () => {
       await sequelize.query('RENAME TABLE clients TO farmers;');
       logger.info('Renamed clients table to farmers.');
     }
+    // Ensure farmers.dealer_name column exists before refreshing clients view
+    try {
+      const [farmerCols] = await sequelize.query('DESCRIBE farmers;');
+      const fColNames = farmerCols.map(c => c.Field);
+      if (!fColNames.includes('dealer_name')) {
+        await sequelize.query('ALTER TABLE farmers ADD COLUMN dealer_name VARCHAR(200) NULL AFTER village;');
+        logger.info('Added dealer_name column to farmers table.');
+      }
+    } catch (fColErr) {
+      logger.warn('Farmers column verify note: ' + fColErr.message);
+    }
     await sequelize.query('CREATE OR REPLACE VIEW clients AS SELECT * FROM farmers;');
     await sequelize.query('SET FOREIGN_KEY_CHECKS = 1;');
     logger.info('Database tables verified: farmers table active with compatibility view.');

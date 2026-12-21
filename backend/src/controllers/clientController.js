@@ -453,7 +453,7 @@ const createClient = async (req, res) => {
   const {
     company_name, contact_person, designation, mobile, alternate_mobile, email,
     address, city, district, state, pincode, latitude, longitude, gps_address,
-    area, mandal, village, farm_extent_acres, number_of_tanks, water_source,
+    area, mandal, village, dealer_name, farm_extent_acres, number_of_tanks, water_source,
     industry_type, client_type, assigned_salesperson_id, assigned_manager_id,
     notes, brands, categories, ponds, status,
   } = req.body;
@@ -497,26 +497,36 @@ const createClient = async (req, res) => {
       }
     }
 
+    const cCols = await getClientCols();
+    const insertCols = [
+      'uuid', 'company_name', 'contact_person', 'designation', 'mobile', 'alternate_mobile', 'email',
+      'address', 'city', 'state', 'pincode', 'latitude', 'longitude', 'gps_address',
+      'area', 'village', 'farm_extent_acres', 'number_of_tanks', 'water_source',
+      'industry_type', 'client_type', 'assigned_salesperson_id', 'assigned_manager_id', 'notes', 'created_by',
+    ];
+    const insertVals = [
+      uuid, company_name, contact_person || null, designation || null,
+      mobile || null, alternate_mobile || null, email || null,
+      address || null, city || null, state || null, pincode || null,
+      latitude || null, longitude || null, gps_address || null,
+      area || null, village || null,
+      farm_extent_acres ? parseFloat(farm_extent_acres) : null,
+      number_of_tanks ? parseInt(number_of_tanks, 10) : (ponds?.length || 0),
+      water_source || 'bore',
+      industry_type || null, client_type || 'new_prospect',
+      salespersonId, managerId,
+      notes || null, req.user.id,
+    ];
+    if (cCols.has('dealer_name')) {
+      insertCols.push('dealer_name');
+      insertVals.push(dealer_name || null);
+    }
+
     const [result] = await sequelize.query(
-      `INSERT INTO clients (uuid, company_name, contact_person, designation, mobile, alternate_mobile, email,
-       address, city, state, pincode, latitude, longitude, gps_address,
-       area, village, farm_extent_acres, number_of_tanks, water_source,
-       industry_type, client_type, assigned_salesperson_id, assigned_manager_id, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO clients (${insertCols.join(', ')})
+       VALUES (${insertCols.map(() => '?').join(', ')})`,
       {
-        replacements: [
-          uuid, company_name, contact_person || null, designation || null,
-          mobile || null, alternate_mobile || null, email || null,
-          address || null, city || null, state || null, pincode || null,
-          latitude || null, longitude || null, gps_address || null,
-          area || null, village || null,
-          farm_extent_acres ? parseFloat(farm_extent_acres) : null,
-          number_of_tanks ? parseInt(number_of_tanks, 10) : (ponds?.length || 0),
-          water_source || 'bore',
-          industry_type || null, client_type || 'new_prospect',
-          salespersonId, managerId,
-          notes || null, req.user.id,
-        ],
+        replacements: insertVals,
         transaction: t,
       }
     );
@@ -555,7 +565,7 @@ const createClient = async (req, res) => {
               p.soil_type || null,
               p.hatchery_name || null,
               p.brooder || null,
-              p.dealer_name || null,
+              p.dealer_name || dealer_name || null,
               seedDate,
               stockQty,
               p.feed_type || null,
@@ -810,6 +820,13 @@ const getClient = async (req, res) => {
       }
     }
 
+    if (!client.dealer_name && ponds && ponds.length > 0) {
+      const pondDealer = ponds.find(p => p.dealer_name && String(p.dealer_name).trim());
+      if (pondDealer) {
+        client.dealer_name = String(pondDealer.dealer_name).trim();
+      }
+    }
+
     return sendSuccess(res, 'Client fetched', { ...client, brands: [], categories: [], ponds: ponds || [] });
   } catch (pondErr) {
     console.error('getClient ponds lookup failed:', pondErr);
@@ -824,7 +841,7 @@ const updateClient = async (req, res) => {
   const {
     company_name, contact_person, designation, mobile, alternate_mobile, email,
     address, city, district, state, pincode, latitude, longitude, gps_address,
-    area, mandal, village, farm_extent_acres, number_of_tanks, water_source,
+    area, mandal, village, dealer_name, farm_extent_acres, number_of_tanks, water_source,
     industry_type, client_type, assigned_salesperson_id, assigned_manager_id,
     status, notes, close_reason, brands, categories, ponds,
   } = req.body;
@@ -913,6 +930,10 @@ const updateClient = async (req, res) => {
       status !== undefined ? (status || 'active') : (cur.status || 'active'),
       notes !== undefined ? (notes || null) : (cur.notes ?? null),
     ];
+    if (cols.has('dealer_name')) {
+      setParts.push('dealer_name=?');
+      updateReplacements.push(dealer_name !== undefined ? (dealer_name || null) : (cur.dealer_name ?? null));
+    }
     if (hasCloseReason) {
       setParts.push('close_reason=?');
       const nextStatus = status !== undefined ? (status || 'active') : (cur.status || 'active');
@@ -976,7 +997,7 @@ const updateClient = async (req, res) => {
                 p.soil_type || null,
                 p.hatchery_name || null,
                 p.brooder || null,
-                p.dealer_name || null,
+                dealer_name !== undefined ? (dealer_name || null) : (p.dealer_name || cur.dealer_name || null),
                 seedDate,
                 stockQty,
                 p.feed_type || null,
@@ -1006,7 +1027,7 @@ const updateClient = async (req, res) => {
                 p.soil_type || null,
                 p.hatchery_name || null,
                 p.brooder || null,
-                p.dealer_name || null,
+                dealer_name !== undefined ? (dealer_name || null) : (p.dealer_name || cur.dealer_name || null),
                 seedDate,
                 stockQty,
                 p.feed_type || null,
