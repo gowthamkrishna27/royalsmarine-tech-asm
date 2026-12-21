@@ -16,7 +16,7 @@ export default function ClientForm() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { user } = useAuth();
-  const isManagerOrAdmin = ['super_admin', 'admin', 'sales_manager'].includes(user?.role);
+  const canAssignTanks = ['super_admin', 'admin', 'backend_ops'].includes(user?.role);
   const isEdit = Boolean(id);
   const [loading, setLoading] = useState(false);
   const [mapTarget, setMapTarget] = useState(null); // null | { type: 'farm' } | { type: 'tank', index: number, mode?: 'pin'|'walk' }
@@ -27,7 +27,7 @@ export default function ClientForm() {
   const { data: teamUsers } = useQuery({
     queryKey: ['team-users'],
     queryFn: () => userApi.list({ limit: 100, status: 'active' }).then(r => r.data.data),
-    enabled: isManagerOrAdmin,
+    enabled: canAssignTanks,
   });
   const [tanks, setTanks] = useState(
     isEdit
@@ -270,12 +270,23 @@ export default function ClientForm() {
         toast.success('Farmer updated successfully');
       } else {
         const res = await clientApi.create(payload);
+        const created = res.data?.data || {};
         await Promise.all([
           qc.invalidateQueries({ queryKey: ['clients'] }),
           qc.invalidateQueries({ queryKey: ['clients-list'] }),
+          ...(created.id
+            ? [
+                qc.invalidateQueries({ queryKey: ['client', String(created.id)] }),
+                qc.invalidateQueries({ queryKey: ['client-profile', String(created.id)] }),
+              ]
+            : []),
         ]);
-        toast.success('Farmer created successfully');
-        navigate(`/clients/${res.data.data.id}`);
+        toast.success(
+          created.merged_into_existing
+            ? res.data?.message || `Assigned ${created.added_tanks || ''} tank(s) to ${created.company_name || 'existing farmer'}`
+            : 'Farmer created successfully'
+        );
+        navigate(`/clients/${created.id}`);
         return;
       }
       navigate(`/clients/${id}`);
@@ -527,8 +538,8 @@ export default function ClientForm() {
               </select>
             </div>
 
-            {/* Assigned Salesperson (Visible to Managers and Admins) */}
-            {isManagerOrAdmin && (
+            {/* Assigned Salesperson (Admin Only) */}
+            {canAssignTanks && (
               <div>
                 <label className="label">Assigned Technical Executive</label>
                 <select {...register('assigned_salesperson_id')} className="input">
@@ -757,8 +768,8 @@ export default function ClientForm() {
                       />
                     </div>
 
-                    {/* Per-Tank Technical Executive & ASM */}
-                    {isManagerOrAdmin && (
+                    {/* Per-Tank Technical Executive & ASM (Admin Only) */}
+                    {canAssignTanks && (
                       <>
                         <div>
                           <label className="label text-xs">Technical Executive</label>

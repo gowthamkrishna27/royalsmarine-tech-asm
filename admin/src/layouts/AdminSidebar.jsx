@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { formatRole } from '../constants';
 import {
@@ -47,9 +48,37 @@ const navSections = [
 
 export default function AdminSidebar() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  const navRef = useRef(null);
+  const [indicator, setIndicator] = useState({ top: 0, height: 0, opacity: 0 });
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const updateIndicator = () => {
+      const activeEl = nav.querySelector('[aria-current="page"]');
+      if (!activeEl) {
+        setIndicator((prev) => (prev.opacity === 0 ? prev : { ...prev, opacity: 0 }));
+        return;
+      }
+      const navRect = nav.getBoundingClientRect();
+      const elRect = activeEl.getBoundingClientRect();
+      const top = elRect.top - navRect.top + nav.scrollTop;
+      const height = elRect.height;
+      setIndicator({ top, height, opacity: 1 });
+    };
+
+    const raf = requestAnimationFrame(updateIndicator);
+    window.addEventListener('resize', updateIndicator);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateIndicator);
+    };
+  }, [pathname]);
 
   return (
-    <aside className="hidden lg:flex lg:flex-col h-full w-64 bg-white border-r border-gray-200 z-20 flex-shrink-0">
+    <aside className="hidden lg:flex lg:flex-col h-full lg:w-[clamp(13.5rem,17vw,16rem)] bg-white border-r border-gray-200 z-20 flex-shrink-0">
       {/* Logo */}
       <div className="flex items-center px-5 py-3.5 border-b border-gray-100">
         <NavLink to="/dashboard" className="flex items-center">
@@ -58,7 +87,17 @@ export default function AdminSidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-4 px-3 scrollbar-hide" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+      <nav ref={navRef} className="relative flex-1 overflow-y-auto py-4 px-3 scrollbar-hide" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 right-3 top-0 rounded-lg bg-blue-50"
+          style={{
+            transform: `translate3d(0, ${indicator.top}px, 0)`,
+            height: `${indicator.height}px`,
+            opacity: indicator.opacity,
+            transition: 'transform 340ms cubic-bezier(0.22, 1.25, 0.36, 1), height 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease-out',
+          }}
+        />
         {navSections.map((section, sIdx) => (
           <div key={sIdx} className={sIdx > 0 ? 'mt-5' : ''}>
             {section.label && (

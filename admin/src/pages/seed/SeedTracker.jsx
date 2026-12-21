@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -34,14 +34,17 @@ export default function SeedTracker() {
   const [selectedTank, setSelectedTank] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [page, setPage] = useState(1);
+  const tableContainerRef = useRef(null);
 
   const pageSize = useViewportPageSize({
+    containerRef: tableContainerRef,
     headerOffset: 385,
-    rowHeight: 41,
+    footerOffset: 62,
+    rowHeight: 38,
     mobileHeaderOffset: 410,
-    mobileRowHeight: 74,
-    min: 5,
-    max: 18,
+    mobileRowHeight: 68,
+    min: 4,
+    max: 24,
   });
 
   const { data = {}, isLoading, error, refetch } = useQuery({
@@ -152,9 +155,9 @@ export default function SeedTracker() {
   }
 
   return (
-    <div className="space-y-4 fade-in">
+    <div className="space-y-[clamp(0.625rem,1.4vh,1rem)] fade-in">
       {/* Page Header */}
-      <div className="page-header">
+      <div className="page-header !mb-0">
         <h1 className="page-title">Seed Tracker</h1>
         <button
           type="button"
@@ -168,33 +171,33 @@ export default function SeedTracker() {
       </div>
 
       {/* Minimal Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-3.5">
-          <span className="text-xs font-medium text-gray-500 block">Stocked Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums mt-0.5">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-[clamp(0.5rem,1.2vh,1rem)]">
+        <div className="stat-card !flex-col !items-start !gap-0.5 min-w-0">
+          <span className="stat-label truncate w-full">Stocked Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtNumber(summary.total_initial_seed)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-3.5">
-          <span className="text-xs font-medium text-gray-500 block">Active Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums mt-0.5">
+        <div className="stat-card !flex-col !items-start !gap-0.5 min-w-0">
+          <span className="stat-label truncate w-full">Active Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtNumber(summary.total_current_seed)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-3.5">
-          <span className="text-xs font-medium text-gray-500 block">Reduced Seed</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums mt-0.5">
+        <div className="stat-card !flex-col !items-start !gap-0.5 min-w-0">
+          <span className="stat-label truncate w-full">Reduced Seed</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {fmtNumber(summary.total_reduced_seed)}
           </p>
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-3.5">
-          <span className="text-xs font-medium text-gray-500 block">Active Tanks</span>
-          <p className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums mt-0.5">
+        <div className="stat-card !flex-col !items-start !gap-0.5 min-w-0">
+          <span className="stat-label truncate w-full">Active Tanks</span>
+          <p className="stat-value tabular-nums truncate w-full">
             {summary.active_tanks ?? 0}
-            <span className="text-xs font-normal text-gray-400 ml-1">
+            <span className="text-[clamp(0.68rem,0.9vw,0.8rem)] font-normal text-gray-400 ml-1">
               / {summary.total_tanks ?? 0}
             </span>
           </p>
@@ -202,9 +205,9 @@ export default function SeedTracker() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white rounded-xl border border-gray-200 p-2.5">
+      <div className="bg-white rounded-xl border border-gray-200 p-[clamp(0.45rem,0.9vh,0.625rem)]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[180px]">
+          <div className="relative flex-1 min-w-[140px]">
             <MagnifyingGlassIcon className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
             <input
               type="text"
@@ -263,7 +266,7 @@ export default function SeedTracker() {
       </div>
 
       {/* Table / Cards */}
-      <div className="card overflow-hidden">
+      <div ref={tableContainerRef} className="card overflow-hidden">
         {filteredTanks.length === 0 ? (
           <EmptyState
             title="No tanks found"
@@ -278,7 +281,7 @@ export default function SeedTracker() {
         ) : (
           <>
             {/* Desktop Table */}
-            <div className="hidden sm:block table-container">
+            <div className="hidden md:block table-container border-0 rounded-none">
               <table className="table">
                 <thead>
                   <tr>
@@ -303,13 +306,13 @@ export default function SeedTracker() {
                         className="cursor-pointer"
                         onClick={() => setSelectedTank(tank)}
                       >
-                        <td className="font-medium text-gray-900 max-w-[200px] truncate">
+                        <td className="font-medium text-gray-900 max-w-[18vw] truncate">
                           {farmerName}
                         </td>
                         <td className="text-gray-700 whitespace-nowrap">
                           {tank.tank_number}
                         </td>
-                        <td className="text-gray-600 max-w-[140px] truncate">
+                        <td className="text-gray-600 max-w-[12vw] truncate">
                           {tank.region || '—'}
                         </td>
                         <td className="text-gray-600 tabular-nums whitespace-nowrap">
@@ -338,8 +341,8 @@ export default function SeedTracker() {
               </table>
             </div>
 
-            {/* Mobile List */}
-            <div className="sm:hidden divide-y divide-gray-100">
+            {/* Mobile / Narrow Scale List */}
+            <div className="md:hidden divide-y divide-gray-100">
               {pagedTanks.map((tank) => {
                 const farmerName =
                   tank.company_name || tank.contact_person || `Farmer #${tank.client_id}`;
