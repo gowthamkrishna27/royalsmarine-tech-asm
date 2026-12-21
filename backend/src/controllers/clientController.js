@@ -1824,7 +1824,16 @@ const listHarvestedTanks = async (req, res) => {
           OR p.status = 'inactive'
           OR EXISTS (
             SELECT 1 FROM visits v
-            WHERE (v.tank_id = p.id OR (v.client_id = COALESCE(p.client_id, p.farmer_id) AND (v.tank_number = p.tank_number OR v.tank_number = p.pond_name)))
+            WHERE (
+                v.tank_id = p.id
+                OR (
+                  v.client_id = COALESCE(p.client_id, p.farmer_id)
+                  AND (
+                    v.tank_number = p.tank_number
+                    OR v.tank_number = p.pond_name
+                  )
+                )
+              )
               AND v.deleted_at IS NULL
               AND (
                 v.meeting_type IN ('final_harvest', 'partial_harvest', 'harvest_details')
@@ -1844,6 +1853,14 @@ const listHarvestedTanks = async (req, res) => {
 
     for (const tank of tanks) {
       tank.region = (tank.salesperson_region || tank.manager_region || tank.district || tank.city || '').trim();
+      const pondTank = tank.tank_number ? String(tank.tank_number).trim() : '';
+      const pondName = tank.pond_name ? String(tank.pond_name).trim() : '';
+      const pondIdStr = String(tank.id);
+      const cleanVariants = Array.from(new Set([
+        pondTank, pondName, pondIdStr,
+        pondTank ? `Tank ${pondTank}` : '',
+        pondTank ? `Tank-${pondTank}` : '',
+      ].filter(Boolean)));
       const [visits] = await sequelize.query(`
         SELECT 
           v.id, v.visit_date, v.visit_time, v.meeting_type, v.meeting_highlights, v.remarks,
@@ -1851,11 +1868,20 @@ const listHarvestedTanks = async (req, res) => {
           sp.full_name as salesperson_name, sp.mobile as salesperson_phone
         FROM visits v
         LEFT JOIN users sp ON v.salesperson_id = sp.id
-        WHERE (v.tank_id = ? OR (v.client_id = ? AND v.tank_number = ?))
+        WHERE (
+            v.tank_id = ?
+            OR (
+              v.client_id = ?
+              AND (
+                v.tank_id = ?
+                ${cleanVariants.length ? `OR v.tank_number IN (${cleanVariants.map(() => '?').join(', ')})` : ''}
+              )
+            )
+          )
           AND v.deleted_at IS NULL
         ORDER BY v.visit_date DESC, v.created_at DESC
       `, {
-        replacements: [tank.id, tank.client_id, tank.tank_number || tank.pond_name]
+        replacements: [tank.id, tank.client_id, tank.id, ...cleanVariants]
       });
 
       const parsedVisits = visits.map(v => {
@@ -1887,23 +1913,23 @@ const listHarvestedTanks = async (req, res) => {
             }
           }
 
-          if (Array.isArray(hd.partial_harvests) && hd.partial_harvests.length) {
-            for (const p of hd.partial_harvests) {
-              allPartialHarvests.push({
-                ...p,
-                date: p.date || v.visit_date,
-                visit_id: v.id,
-              });
-            }
-          } else if (hd.partial_harvest && typeof hd.partial_harvest === 'object') {
-            const hasPartialData = Object.values(hd.partial_harvest).some(val => val !== null && val !== undefined && val !== '');
-            if (hasPartialData) {
-              allPartialHarvests.push({
-                ...hd.partial_harvest,
-                date: hd.partial_harvest.date || v.visit_date,
-                visit_id: v.id,
-              });
-            }
+          const partialList = Array.isArray(hd.partial_harvests)
+            ? hd.partial_harvests
+            : (Array.isArray(hd)
+                ? hd
+                : (hd.partial_harvest && typeof hd.partial_harvest === 'object'
+                    ? [hd.partial_harvest]
+                    : (v.meeting_type === 'partial_harvest' ? [hd] : [])));
+
+          for (const p of partialList) {
+            if (!p || typeof p !== 'object') continue;
+            const hasPData = Object.values(p).some(val => val !== null && val !== undefined && String(val).trim() !== '');
+            if (!hasPData) continue;
+            allPartialHarvests.push({
+              ...p,
+              date: p.date || v.visit_date,
+              visit_id: v.id,
+            });
           }
         }
       }
@@ -1922,7 +1948,7 @@ const listHarvestedTanks = async (req, res) => {
         };
       }
 
-      const hasPartial = allPartialHarvests.length > 0;
+      const hasPartial = allPartialHarvests.length > 0 || parsedVisits.some(v => v.meeting_type === 'partial_harvest');
       const hasFinal = !!finalHarvest || tank.status === 'harvested' || tank.status === 'inactive' || parsedVisits.some(v => v.meeting_type === 'final_harvest');
 
       tank.harvest_info = {

@@ -255,22 +255,29 @@ export default function HarvestedTanks() {
     };
   }, [tanks]);
 
+  const isTankPartialHarvested = (t) =>
+    Boolean(
+      t.has_partial_harvest ||
+      (Array.isArray(t.harvest_info?.partial_harvests) && t.harvest_info.partial_harvests.length > 0) ||
+      (Array.isArray(t.visits_history) && t.visits_history.some((v) => v.meeting_type === 'partial_harvest'))
+    );
+
   const partialCount = useMemo(() => {
-    return tanks.filter(
-      (t) =>
-        t.has_partial_harvest ||
-        (Array.isArray(t.harvest_info?.partial_harvests) && t.harvest_info.partial_harvests.length > 0)
-    ).length;
+    return tanks.filter(isTankPartialHarvested).length;
   }, [tanks]);
 
+  const isTankFinalHarvested = (t) =>
+    Boolean(
+      t.has_final_harvest ||
+      (t.harvest_info?.final_harvest &&
+        Object.values(t.harvest_info.final_harvest).some((v) => v !== null && v !== undefined && String(v).trim() !== '')) ||
+      t.status === 'harvested' ||
+      t.status === 'inactive' ||
+      (Array.isArray(t.visits_history) && t.visits_history.some((v) => v.meeting_type === 'final_harvest'))
+    );
+
   const finalCount = useMemo(() => {
-    return tanks.filter(
-      (t) =>
-        t.has_final_harvest ||
-        (t.harvest_info?.final_harvest &&
-          Object.values(t.harvest_info.final_harvest).some(Boolean)) ||
-        t.status === 'harvested'
-    ).length;
+    return tanks.filter(isTankFinalHarvested).length;
   }, [tanks]);
 
   // Main Filtered Dataset
@@ -279,19 +286,9 @@ export default function HarvestedTanks() {
 
     // Harvest Type Filter
     if (harvestTypeFilter === 'partial') {
-      list = list.filter(
-        (t) =>
-          t.has_partial_harvest ||
-          (Array.isArray(t.harvest_info?.partial_harvests) && t.harvest_info.partial_harvests.length > 0)
-      );
+      list = list.filter(isTankPartialHarvested);
     } else if (harvestTypeFilter === 'final') {
-      list = list.filter(
-        (t) =>
-          t.has_final_harvest ||
-          (t.harvest_info?.final_harvest &&
-            Object.values(t.harvest_info.final_harvest).some(Boolean)) ||
-          t.status === 'harvested'
-      );
+      list = list.filter(isTankFinalHarvested);
     }
 
     // Region Filter
@@ -299,10 +296,12 @@ export default function HarvestedTanks() {
       const rLower = regionFilter.trim().toLowerCase();
       list = list.filter(
         (t) =>
-          (t.region || '').toLowerCase() === rLower ||
-          (t.salesperson_region || '').toLowerCase() === rLower ||
-          (t.manager_region || '').toLowerCase() === rLower ||
-          (t.district || '').toLowerCase() === rLower
+          (t.region || '').trim().toLowerCase() === rLower ||
+          (t.salesperson_region || '').trim().toLowerCase() === rLower ||
+          (t.manager_region || '').trim().toLowerCase() === rLower ||
+          (t.district || '').trim().toLowerCase() === rLower ||
+          (t.city || '').trim().toLowerCase() === rLower ||
+          (t.area || '').trim().toLowerCase() === rLower
       );
     }
 
@@ -317,8 +316,10 @@ export default function HarvestedTanks() {
         (t) =>
           String(t.manager_id) === String(asmFilter) ||
           String(t.assigned_manager_id) === String(asmFilter) ||
+          String(t.salesperson_id) === String(asmFilter) ||
           techIdsUnderAsm.has(String(t.salesperson_id)) ||
-          techIdsUnderAsm.has(String(t.assigned_salesperson_id))
+          techIdsUnderAsm.has(String(t.assigned_salesperson_id)) ||
+          techIdsUnderAsm.has(String(t.created_by))
       );
     }
 
@@ -353,6 +354,8 @@ export default function HarvestedTanks() {
           (t.farmer_phone || '').toLowerCase().includes(q) ||
           (t.village || '').toLowerCase().includes(q) ||
           (t.district || '').toLowerCase().includes(q) ||
+          (t.area || '').toLowerCase().includes(q) ||
+          (t.dealer_name || '').toLowerCase().includes(q) ||
           (t.salesperson_name || '').toLowerCase().includes(q) ||
           (t.manager_name || '').toLowerCase().includes(q)
       );
@@ -783,19 +786,17 @@ export default function HarvestedTanks() {
                   const partials = Array.isArray(tank.harvest_info?.partial_harvests)
                     ? tank.harvest_info.partial_harvests
                     : [];
-                  const isPartial = tank.has_partial_harvest || (!finalH && partials.length > 0);
-                  const harvestDate =
-                    finalH?.date ||
-                    partials[0]?.date ||
-                    (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—');
-                  const harvestBiomass =
-                    finalH?.total_biomass ||
-                    finalH?.harvested_biomass ||
-                    finalH?.harvested_quantity ||
-                    partials[0]?.harvested_biomass ||
-                    partials[0]?.harvested_quantity ||
-                    partials[0]?.biomass ||
-                    null;
+                  const hasFinal = isTankFinalHarvested(tank);
+                  const hasPartial = isTankPartialHarvested(tank);
+                  const showFinalBadge = harvestTypeFilter === 'final' || (harvestTypeFilter === 'all' && hasFinal);
+                  const showPartialBadge = harvestTypeFilter === 'partial' || (harvestTypeFilter === 'all' && hasPartial);
+                  const isPartial = harvestTypeFilter === 'partial' || (!hasFinal && hasPartial);
+                  const harvestDate = isPartial
+                    ? (partials[0]?.date || finalH?.date || (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—'))
+                    : (finalH?.date || partials[0]?.date || (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—'));
+                  const harvestBiomass = isPartial
+                    ? (partials[0]?.harvested_biomass || partials[0]?.harvested_quantity || partials[0]?.biomass || finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || null)
+                    : (finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || partials[0]?.harvested_biomass || partials[0]?.harvested_quantity || partials[0]?.biomass || null);
 
                   return (
                     <tr
@@ -855,15 +856,18 @@ export default function HarvestedTanks() {
 
                       {/* Harvest Type & Date */}
                       <td className="py-2.5 px-3">
-                        {isPartial ? (
-                          <span className="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200/60">
-                            Partial Harvest
-                          </span>
-                        ) : (
-                          <span className="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                            Final Harvest
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {showFinalBadge && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                              Final Harvest
+                            </span>
+                          )}
+                          {showPartialBadge && (
+                            <span className="inline-block px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200/60">
+                              {partials.length > 1 ? `Partial Harvest (${partials.length})` : 'Partial Harvest'}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-gray-400 font-mono mt-0.5">
                           <span>{harvestDate}</span>
                           {harvestBiomass && (
@@ -900,19 +904,17 @@ export default function HarvestedTanks() {
               const partials = Array.isArray(tank.harvest_info?.partial_harvests)
                 ? tank.harvest_info.partial_harvests
                 : [];
-              const isPartial = tank.has_partial_harvest || (!finalH && partials.length > 0);
-              const harvestDate =
-                finalH?.date ||
-                partials[0]?.date ||
-                (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—');
-              const harvestBiomass =
-                finalH?.total_biomass ||
-                finalH?.harvested_biomass ||
-                finalH?.harvested_quantity ||
-                partials[0]?.harvested_biomass ||
-                partials[0]?.harvested_quantity ||
-                partials[0]?.biomass ||
-                null;
+              const hasFinal = isTankFinalHarvested(tank);
+              const hasPartial = isTankPartialHarvested(tank);
+              const showFinalBadge = harvestTypeFilter === 'final' || (harvestTypeFilter === 'all' && hasFinal);
+              const showPartialBadge = harvestTypeFilter === 'partial' || (harvestTypeFilter === 'all' && hasPartial);
+              const isPartial = harvestTypeFilter === 'partial' || (!hasFinal && hasPartial);
+              const harvestDate = isPartial
+                ? (partials[0]?.date || finalH?.date || (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—'))
+                : (finalH?.date || partials[0]?.date || (tank.updated_at ? String(tank.updated_at).slice(0, 10) : '—'));
+              const harvestBiomass = isPartial
+                ? (partials[0]?.harvested_biomass || partials[0]?.harvested_quantity || partials[0]?.biomass || finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || null)
+                : (finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || partials[0]?.harvested_biomass || partials[0]?.harvested_quantity || partials[0]?.biomass || null);
 
               return (
                 <div key={tank.id} className="pt-2 first:pt-0 space-y-2">
@@ -947,15 +949,18 @@ export default function HarvestedTanks() {
                     </div>
 
                     <div className="text-right">
-                      {isPartial ? (
-                        <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200/60">
-                          Partial
-                        </span>
-                      ) : (
-                        <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                          Final
-                        </span>
-                      )}
+                      <div className="flex flex-wrap justify-end items-center gap-1">
+                        {showFinalBadge && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                            Final
+                          </span>
+                        )}
+                        {showPartialBadge && (
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200/60">
+                            {partials.length > 1 ? `Partial (${partials.length})` : 'Partial'}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[10px] text-gray-400 font-mono mt-0.5">
                         {harvestDate} {harvestBiomass ? `• ${Number(harvestBiomass).toLocaleString()} kg` : ''}
                       </div>
