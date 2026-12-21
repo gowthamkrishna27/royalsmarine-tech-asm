@@ -48,8 +48,16 @@ const buildVisitWhere = (query, userId, role) => {
           OR LOWER(sp.region) = LOWER(?)
         ) AND c.deleted_at IS NULL
       )
+      OR EXISTS (
+        SELECT 1 FROM ponds pr
+        LEFT JOIN users pu ON pr.assigned_salesperson_id = pu.id
+        LEFT JOIN users pm ON COALESCE(pr.assigned_manager_id, pu.manager_id) = pm.id
+        WHERE (pr.id = v.tank_id OR ((pr.client_id = v.client_id OR pr.farmer_id = v.client_id) AND pr.tank_number = v.tank_number))
+          AND pr.deleted_at IS NULL
+          AND (LOWER(TRIM(COALESCE(pr.location, ''))) = LOWER(TRIM(?)) OR LOWER(COALESCE(pu.region, '')) = LOWER(?) OR LOWER(COALESCE(pm.region, '')) = LOWER(?))
+      )
     )`;
-    replacements.push(reg, reg, reg, reg, reg, reg, reg);
+    replacements.push(reg, reg, reg, reg, reg, reg, reg, reg, reg, reg);
   }
 
   // Filter by ASM (Sales Manager)
@@ -63,8 +71,14 @@ const buildVisitWhere = (query, userId, role) => {
         WHERE (assigned_manager_id = ? OR assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND deleted_at IS NULL AND status = 'active'))
           AND deleted_at IS NULL
       )
+      OR EXISTS (
+        SELECT 1 FROM ponds pa
+        WHERE (pa.id = v.tank_id OR ((pa.client_id = v.client_id OR pa.farmer_id = v.client_id) AND pa.tank_number = v.tank_number))
+          AND pa.deleted_at IS NULL
+          AND (pa.assigned_manager_id = ? OR pa.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND deleted_at IS NULL AND status = 'active'))
+      )
     )`;
-    replacements.push(asmId, asmId, asmId, asmId);
+    replacements.push(asmId, asmId, asmId, asmId, asmId, asmId);
   }
 
   // Filter by Tech (Sales Executive)
@@ -100,7 +114,7 @@ const listVisits = async (req, res) => {
     );
 
     const [visits] = await sequelize.query(
-      `SELECT v.id, v.uuid, v.visit_date, v.visit_time, v.meeting_type, v.person_met,
+      `SELECT v.id, v.uuid, v.client_id, v.visit_date, v.visit_time, v.meeting_type, v.person_met,
               v.visit_outcome, v.approval_status, v.next_followup_date, v.created_at,
               TIMESTAMPDIFF(SECOND, v.created_at, NOW()) as seconds_since_creation,
               v.tank_id, v.tank_number, v.harvest_details,
@@ -154,10 +168,24 @@ const createVisit = async (req, res) => {
         { replacements: [client_id] }
       );
       if (!c[0]) return sendError(res, 'Farmer not found', 404);
-      const isAssigned = Number(c[0].assigned_salesperson_id) === Number(req.user.id);
+      const isFarmerAssigned = Number(c[0].assigned_salesperson_id) === Number(req.user.id);
       const isUnassignedCreator = !c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id);
-      if (!isAssigned && !isUnassignedCreator) {
+      const [assignedPonds] = await sequelize.query(
+        'SELECT id, pond_name, tank_number, assigned_salesperson_id FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL',
+        { replacements: [client_id, client_id] }
+      );
+      const hasAnyAssignedPond = assignedPonds.some(p => Number(p.assigned_salesperson_id) === Number(req.user.id));
+      if (!isFarmerAssigned && !isUnassignedCreator && !hasAnyAssignedPond) {
         return sendError(res, 'Access denied: You can only log visits for your assigned farmers', 403);
+      }
+      if (tank_id || tank_number) {
+        const matchedPond = assignedPonds.find(p =>
+          (tank_id && Number(p.id) === Number(tank_id)) ||
+          (tank_number && (String(p.tank_number || '').trim() === String(tank_number).trim() || String(p.pond_name || '').trim() === String(tank_number).trim()))
+        );
+        if (matchedPond && matchedPond.assigned_salesperson_id && Number(matchedPond.assigned_salesperson_id) !== Number(req.user.id)) {
+          return sendError(res, 'Access denied: This tank is assigned to another Technical Executive', 403);
+        }
       }
     }
   } catch (err) {
@@ -337,18 +365,25 @@ const getVisit = async (req, res) => {
 
     const visit = visits[0];
 
-    // Data isolation: Sales Executive can only view their assigned farmers' visits
+    // Data isolation: Sales Executive can only view their assigned farmers/tanks' visits
     if (req.user.role === 'sales_executive') {
-      const [c] = await sequelize.query(
-        'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
-        { replacements: [visit.client_id] }
-      );
-      const isAssigned = c[0] && (
-        Number(c[0].assigned_salesperson_id) === Number(req.user.id) ||
-        (!c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id))
-      );
-      if (!isAssigned) {
-        return sendError(res, 'Access denied: not your assigned farmer', 403);
+      const isSelfVisit = Number(visit.salesperson_id) === Number(req.user.id);
+      if (!isSelfVisit) {
+        const [c] = await sequelize.query(
+          'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+          { replacements: [visit.client_id] }
+        );
+        const [pRow] = await sequelize.query(
+          'SELECT id FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND assigned_salesperson_id = ? AND deleted_at IS NULL LIMIT 1',
+          { replacements: [visit.client_id, visit.client_id, req.user.id] }
+        );
+        const isAssigned = (c[0] && (
+          Number(c[0].assigned_salesperson_id) === Number(req.user.id) ||
+          (!c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id))
+        )) || Boolean(pRow[0]);
+        if (!isAssigned) {
+          return sendError(res, 'Access denied: not your assigned farmer', 403);
+        }
       }
     }
 
@@ -415,7 +450,7 @@ const getVisit = async (req, res) => {
 const updateVisit = async (req, res) => {
   try {
     const [visits] = await sequelize.query(
-      `SELECT id, salesperson_id, approval_status, created_at,
+      `SELECT id, client_id, salesperson_id, approval_status, created_at,
               TIMESTAMPDIFF(SECOND, created_at, NOW()) as seconds_since_creation
        FROM visits WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       { replacements: [req.params.id] }
@@ -434,10 +469,14 @@ const updateVisit = async (req, res) => {
         'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
         { replacements: [visit.client_id] }
       );
-      const isAssigned = c[0] && (
+      const [pRow] = await sequelize.query(
+        'SELECT id FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND assigned_salesperson_id = ? AND deleted_at IS NULL LIMIT 1',
+        { replacements: [visit.client_id, visit.client_id, req.user.id] }
+      );
+      const isAssigned = (c[0] && (
         Number(c[0].assigned_salesperson_id) === Number(req.user.id) ||
         (!c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id))
-      );
+      )) || Boolean(pRow[0]);
       if (!isAssigned) {
         return sendError(res, 'Access denied: not your assigned farmer', 403);
       }
@@ -603,7 +642,7 @@ const uploadAttachment = async (req, res) => {
   if (!req.file) return sendError(res, 'No file uploaded');
   try {
     const [visits] = await sequelize.query(
-      `SELECT id, salesperson_id, approval_status, created_at,
+      `SELECT id, client_id, salesperson_id, approval_status, created_at,
               TIMESTAMPDIFF(SECOND, created_at, NOW()) as seconds_since_creation
        FROM visits WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       { replacements: [req.params.id] }
@@ -616,10 +655,14 @@ const uploadAttachment = async (req, res) => {
         'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
         { replacements: [visit.client_id] }
       );
-      const isAssigned = c[0] && (
+      const [pRow] = await sequelize.query(
+        'SELECT id FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND assigned_salesperson_id = ? AND deleted_at IS NULL LIMIT 1',
+        { replacements: [visit.client_id, visit.client_id, req.user.id] }
+      );
+      const isAssigned = (c[0] && (
         Number(c[0].assigned_salesperson_id) === Number(req.user.id) ||
         (!c[0].assigned_salesperson_id && Number(c[0].created_by) === Number(req.user.id))
-      );
+      )) || Boolean(pRow[0]);
       if (!isAssigned) {
         return sendError(res, 'Access denied: not your assigned farmer', 403);
       }
@@ -698,19 +741,45 @@ const getVisitFilters = async (req, res) => {
       ORDER BY u.full_name ASC
     `);
 
-    // 3. Fetch Farmers (assigned to active personnel)
-    let farmerWhere = "c.deleted_at IS NULL AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE status = 'active' AND deleted_at IS NULL))";
+    // 3. Fetch Farmers (assigned to active personnel at farmer OR tank level)
+    let farmerWhere = "c.deleted_at IS NULL AND (c.assigned_salesperson_id IS NULL OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE status = 'active' AND deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ponds pa WHERE (pa.client_id = c.id OR pa.farmer_id = c.id) AND pa.deleted_at IS NULL AND pa.assigned_salesperson_id IN (SELECT id FROM users WHERE status = 'active' AND deleted_at IS NULL)))";
     const farmerReplacements = [];
     if (req.user.role === 'sales_executive') {
-      farmerWhere += ' AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))';
-      farmerReplacements.push(req.user.id, req.user.id);
+      farmerWhere += ` AND (
+        EXISTS (
+          SELECT 1 FROM ponds ps WHERE (ps.client_id = c.id OR ps.farmer_id = c.id) AND ps.deleted_at IS NULL
+          AND (COALESCE(ps.assigned_salesperson_id, c.assigned_salesperson_id) = ? OR (ps.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(ps.created_by, c.created_by) = ?))
+        )
+        OR (
+          NOT EXISTS (SELECT 1 FROM ponds p0 WHERE (p0.client_id = c.id OR p0.farmer_id = c.id) AND p0.deleted_at IS NULL)
+          AND (c.assigned_salesperson_id = ? OR (c.assigned_salesperson_id IS NULL AND c.created_by = ?))
+        )
+      )`;
+      farmerReplacements.push(req.user.id, req.user.id, req.user.id, req.user.id);
     }
     const [farmers] = await sequelize.query(`
       SELECT c.id, c.company_name as name, c.contact_person,
              c.assigned_salesperson_id, c.assigned_manager_id,
              c.village, c.city, c.district, c.state,
              sp.manager_id as sp_manager_id,
-             COALESCE(m.region, sp_m.region, sp.region, c.district, c.city) as region
+             COALESCE(m.region, sp_m.region, sp.region, c.district, c.city) as region,
+             (
+               SELECT GROUP_CONCAT(DISTINCT COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id))
+               FROM ponds p WHERE (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+             ) as pond_salesperson_ids,
+             (
+               SELECT GROUP_CONCAT(DISTINCT COALESCE(p.assigned_manager_id, pu.manager_id, c.assigned_manager_id, sp.manager_id))
+               FROM ponds p LEFT JOIN users pu ON p.assigned_salesperson_id = pu.id AND pu.deleted_at IS NULL AND pu.status = 'active'
+               WHERE (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+             ) as pond_manager_ids,
+             (
+               SELECT GROUP_CONCAT(DISTINCT COALESCE(pu.region, pm.region, pu_m.region))
+               FROM ponds p
+               LEFT JOIN users pu ON p.assigned_salesperson_id = pu.id AND pu.deleted_at IS NULL AND pu.status = 'active'
+               LEFT JOIN users pm ON p.assigned_manager_id = pm.id AND pm.deleted_at IS NULL AND pm.status = 'active'
+               LEFT JOIN users pu_m ON pu.manager_id = pu_m.id AND pu_m.deleted_at IS NULL AND pu_m.status = 'active'
+               WHERE (p.client_id = c.id OR p.farmer_id = c.id) AND p.deleted_at IS NULL
+             ) as pond_regions
       FROM clients c
       LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id AND sp.status = 'active' AND sp.deleted_at IS NULL
       LEFT JOIN users m ON c.assigned_manager_id = m.id AND m.status = 'active' AND m.deleted_at IS NULL
@@ -733,7 +802,10 @@ const getVisitFilters = async (req, res) => {
 
     asms.forEach(a => addRegion(a.region));
     techs.forEach(t => { addRegion(t.region); addRegion(t.manager_region); });
-    farmers.forEach(f => { addRegion(f.region); });
+    farmers.forEach(f => {
+      addRegion(f.region);
+      if (f.pond_regions) String(f.pond_regions).split(',').forEach(r => addRegion(r));
+    });
 
     const regions = Array.from(regionMap.values()).sort((a, b) => a.localeCompare(b));
 
@@ -759,12 +831,27 @@ const getVisitFilters = async (req, res) => {
 
     const normalizedFarmers = farmers.map(f => {
       const reg = f.region || '';
+      const spIds = Array.from(new Set([
+        f.assigned_salesperson_id,
+        ...(f.pond_salesperson_ids ? String(f.pond_salesperson_ids).split(',') : []),
+      ].map(x => Number(x)).filter(x => x > 0)));
+      const mgrIds = Array.from(new Set([
+        f.assigned_manager_id || f.sp_manager_id,
+        ...(f.pond_manager_ids ? String(f.pond_manager_ids).split(',') : []),
+      ].map(x => Number(x)).filter(x => x > 0)));
+      const fRegions = Array.from(new Set([
+        reg,
+        ...(f.pond_regions ? String(f.pond_regions).split(',') : []),
+      ].map(s => String(s || '').trim()).filter(Boolean).map(s => s.charAt(0).toUpperCase() + s.slice(1))));
       return {
         id: f.id,
         name: f.name || f.contact_person || `Farmer #${f.id}`,
         assigned_salesperson_id: f.assigned_salesperson_id,
         assigned_manager_id: f.assigned_manager_id || f.sp_manager_id,
-        region: reg ? (reg.charAt(0).toUpperCase() + reg.slice(1)) : '',
+        assigned_salesperson_ids: spIds,
+        assigned_manager_ids: mgrIds,
+        regions: fRegions,
+        region: reg ? (reg.charAt(0).toUpperCase() + reg.slice(1)) : (fRegions[0] || ''),
       };
     });
 

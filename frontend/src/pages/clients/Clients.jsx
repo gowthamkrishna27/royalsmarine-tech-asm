@@ -240,7 +240,7 @@ export default function Clients() {
                           </Link>
                         </td>
                         <td className="text-gray-600">{c.mobile || '—'}</td>
-                        <td className="text-gray-600">{[c.village, c.area].filter(Boolean).join(', ') || c.city || '—'}</td>
+                        <td className="text-gray-600">{c.tank_locations || [c.village, c.area].filter(Boolean).join(', ') || c.city || '—'}</td>
                         <td className="text-gray-600">{c.farm_extent_acres ? `${c.farm_extent_acres} Ac` : '—'}</td>
                         <td className="text-gray-600">{c.number_of_tanks ? `${c.number_of_tanks}` : '—'}</td>
                         <td className="text-gray-600">{c.dealer_name || '—'}</td>
@@ -260,7 +260,7 @@ export default function Clients() {
                         <p className="font-semibold text-gray-900 truncate">{c.company_name}</p>
                         <p className="text-sm text-gray-600 mt-0.5">{c.mobile || ''}</p>
                         <p className="text-xs text-gray-400 mt-1">
-                          {[c.village, c.area, c.city].filter(Boolean).join(', ')}
+                          {c.tank_locations || [c.village, c.area, c.city].filter(Boolean).join(', ')}
                           {c.farm_extent_acres ? ` · ${c.farm_extent_acres} Acres` : ''}
                           {c.number_of_tanks ? ` · ${c.number_of_tanks} Tanks` : ''}
                         </p>

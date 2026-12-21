@@ -518,18 +518,20 @@ const exportReport = async (req, res) => {
                 c.id as client_id, c.company_name, c.contact_person, c.mobile as farmer_mobile,
                 c.district, c.village, c.area as farmer_area,
                 sp.id as salesperson_id, sp.full_name as salesperson_name,
-                COALESCE(cm.id, sm.id) as manager_id,
-                COALESCE(cm.full_name, sm.full_name) as manager_name,
+                COALESCE(pm.id, cm.id, sm.id) as manager_id,
+                COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
                 p.id as pond_id, p.pond_name, p.area_acres, p.area as pond_area,
+                p.location as pond_location,
                 p.water_source, p.water_type, p.salinity as pond_salinity, p.soil_type,
                 p.seed_date, p.stocking_quantity_lakhs, p.feed_type, p.dealer_name,
                 p.fcr as pond_fcr, p.remarks as pond_remarks
          FROM visits v
          JOIN clients c ON v.client_id = c.id
          JOIN users sp ON v.salesperson_id = sp.id
+         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
+         LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
          LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
          LEFT JOIN users sm ON sm.id = sp.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
-         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
          WHERE ${baseWhere} AND v.harvest_details IS NOT NULL AND v.harvest_details != '' AND v.harvest_details != '{}' AND v.harvest_details != 'null'
          ORDER BY v.visit_date DESC, v.id DESC`,
         { replacements }
@@ -696,16 +698,18 @@ const exportReport = async (req, res) => {
         `SELECT v.id, v.visit_date, v.tank_number, v.water_quality, v.feeding_details, v.remarks as visit_remarks,
                 c.company_name, c.mobile as farmer_mobile, c.district, c.village,
                 sp.full_name as salesperson_name,
-                COALESCE(cm.full_name, sm.full_name) as manager_name,
+                COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
                 p.pond_name, p.area_acres, p.area as pond_area, p.water_source, p.water_type,
+                p.location as pond_location,
                 p.salinity as pond_salinity, p.seed_date, p.stocking_quantity_lakhs, p.feed_type, p.dealer_name,
                 p.doc, p.abw, p.fcr
          FROM visits v
          JOIN clients c ON v.client_id = c.id
          JOIN users sp ON v.salesperson_id = sp.id
+         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
+         LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
          LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
          LEFT JOIN users sm ON sm.id = sp.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
-         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
          WHERE ${baseWhere}
          ORDER BY v.visit_date DESC, v.id DESC LIMIT 200`,
         { replacements }
@@ -814,19 +818,21 @@ const exportReport = async (req, res) => {
                 c.id as client_id, c.company_name, c.contact_person, c.mobile as farmer_mobile,
                 c.village, c.district, c.area as client_area,
                 sp.id as salesperson_id, sp.full_name as salesperson_name, sp.area as tech_area, sp.region as tech_region,
-                COALESCE(cm.id, sm.id) as manager_id,
-                COALESCE(cm.full_name, sm.full_name) as manager_name,
-                COALESCE(cm.region, sm.region) as manager_region,
+                COALESCE(pm.id, cm.id, sm.id) as manager_id,
+                COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
+                COALESCE(pm.region, cm.region, sm.region) as manager_region,
                 p.id as pond_id, p.pond_name, p.area_acres, p.area as pond_area,
+                p.location as pond_location,
                 p.water_source, p.water_type, p.salinity as pond_salinity, p.soil_type,
                 p.seed_date, p.stocking_quantity_lakhs, p.doc as pond_doc, p.abw as pond_abw,
                 p.fcr as pond_fcr, p.remarks as pond_remarks
          FROM visits v
          JOIN clients c ON v.client_id = c.id
          JOIN users sp ON v.salesperson_id = sp.id
+         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
+         LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
          LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
          LEFT JOIN users sm ON sm.id = sp.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
-         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
          WHERE ${baseWhere}
          ORDER BY v.visit_date DESC, v.id DESC`,
         { replacements }

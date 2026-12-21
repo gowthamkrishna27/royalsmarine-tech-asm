@@ -98,7 +98,10 @@ export default function MapPage() {
   const farmerOptions = useMemo(() => {
     let list = filterMeta?.farmers || [];
     if (techId) {
-      list = list.filter((f) => String(f.assigned_salesperson_id) === String(techId));
+      list = list.filter((f) =>
+        String(f.assigned_salesperson_id) === String(techId) ||
+        (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.map(String).includes(String(techId)))
+      );
     } else if (asmId) {
       const techIdsUnderAsm = new Set(
         (filterMeta?.techs || [])
@@ -108,10 +111,16 @@ export default function MapPage() {
       list = list.filter(
         (f) =>
           String(f.assigned_manager_id) === String(asmId) ||
-          techIdsUnderAsm.has(String(f.assigned_salesperson_id))
+          (Array.isArray(f.assigned_manager_ids) && f.assigned_manager_ids.map(String).includes(String(asmId))) ||
+          techIdsUnderAsm.has(String(f.assigned_salesperson_id)) ||
+          (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
       );
     } else if (region) {
-      list = list.filter((f) => (f.region || '').toLowerCase() === region.toLowerCase());
+      const rLow = region.toLowerCase();
+      list = list.filter((f) =>
+        (f.region || '').toLowerCase() === rLow ||
+        (Array.isArray(f.regions) && f.regions.some((r) => r.toLowerCase() === rLow))
+      );
     }
     return list.map((f) => ({
       value: String(f.id),
@@ -141,8 +150,10 @@ export default function MapPage() {
       }
     }
     if (farmerId && newRegion) {
+      const rLow = newRegion.toLowerCase();
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (currentFarmer && (currentFarmer.region || '').toLowerCase() !== newRegion.toLowerCase()) {
+      const inReg = currentFarmer && ((currentFarmer.region || '').toLowerCase() === rLow || (Array.isArray(currentFarmer.regions) && currentFarmer.regions.some((r) => r.toLowerCase() === rLow)));
+      if (currentFarmer && !inReg) {
         setFarmerId('');
       }
     }
@@ -174,11 +185,13 @@ export default function MapPage() {
           .map((t) => String(t.id))
       );
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (
-        currentFarmer &&
-        String(currentFarmer.assigned_manager_id) !== String(newAsmId) &&
-        !techIdsUnderAsm.has(String(currentFarmer.assigned_salesperson_id))
-      ) {
+      const matchesAsm = currentFarmer && (
+        String(currentFarmer.assigned_manager_id) === String(newAsmId) ||
+        (Array.isArray(currentFarmer.assigned_manager_ids) && currentFarmer.assigned_manager_ids.map(String).includes(String(newAsmId))) ||
+        techIdsUnderAsm.has(String(currentFarmer.assigned_salesperson_id)) ||
+        (Array.isArray(currentFarmer.assigned_salesperson_ids) && currentFarmer.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
+      );
+      if (currentFarmer && !matchesAsm) {
         setFarmerId('');
       }
     }
@@ -201,7 +214,11 @@ export default function MapPage() {
 
     if (farmerId && newTechId) {
       const currentFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (currentFarmer && String(currentFarmer.assigned_salesperson_id) !== String(newTechId)) {
+      const matchesTech = currentFarmer && (
+        String(currentFarmer.assigned_salesperson_id) === String(newTechId) ||
+        (Array.isArray(currentFarmer.assigned_salesperson_ids) && currentFarmer.assigned_salesperson_ids.map(String).includes(String(newTechId)))
+      );
+      if (currentFarmer && !matchesTech) {
         setFarmerId('');
       }
     }
@@ -213,13 +230,16 @@ export default function MapPage() {
     if (newFarmerId) {
       const chosenFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(newFarmerId));
       if (chosenFarmer) {
-        if (chosenFarmer.assigned_salesperson_id && !techId) {
+        const spCount = chosenFarmer.assigned_salesperson_ids?.length || (chosenFarmer.assigned_salesperson_id ? 1 : 0);
+        const mgrCount = chosenFarmer.assigned_manager_ids?.length || (chosenFarmer.assigned_manager_id ? 1 : 0);
+        const regCount = chosenFarmer.regions?.length || (chosenFarmer.region ? 1 : 0);
+        if (spCount <= 1 && chosenFarmer.assigned_salesperson_id && !techId) {
           setTechId(String(chosenFarmer.assigned_salesperson_id));
         }
-        if (chosenFarmer.assigned_manager_id && !asmId) {
+        if (mgrCount <= 1 && chosenFarmer.assigned_manager_id && !asmId) {
           setAsmId(String(chosenFarmer.assigned_manager_id));
         }
-        if (chosenFarmer.region && !region) {
+        if (regCount <= 1 && chosenFarmer.region && !region) {
           setRegion(chosenFarmer.region);
         }
       }
@@ -330,6 +350,9 @@ export default function MapPage() {
           mobile: parentFarmer?.mobile,
           area_acres: p.area_acres || p.area,
           culture_type: p.culture_type,
+          location: p.location,
+          salesperson_name: p.salesperson_name,
+          manager_name: p.manager_name,
           address: p.gps_address,
           latitude: lat,
           longitude: lng,
@@ -795,9 +818,9 @@ export default function MapPage() {
             };">
               ${isFarmer ? 'Farmer' : 'Pond'}
             </span>
-            ${item.city ? `
+            ${(item.city || item.location) ? `
               <span style="font-size: 10px; color: #d1d5db;">•</span>
-              <span style="font-size: 11px; color: #6b7280; font-weight: 500;">${item.city}</span>
+              <span style="font-size: 11px; color: #6b7280; font-weight: 500;">${item.location || item.city}</span>
             ` : ''}
           </div>
 
@@ -807,7 +830,7 @@ export default function MapPage() {
 
           ${!isFarmer && item.farmer_name ? `
             <p style="color: #6b7280; font-size: 11px; margin: 0 0 2px 0;">
-              ${item.farmer_name} ${item.area_acres ? `· ${item.area_acres} Ac` : ''}
+              ${item.farmer_name}${item.area_acres ? ` · ${item.area_acres} Ac` : ''}${item.salesperson_name ? ` · ${item.salesperson_name}` : ''}
             </p>
           ` : ''}
 

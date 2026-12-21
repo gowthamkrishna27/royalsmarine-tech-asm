@@ -4,6 +4,9 @@
 
 @layer base {
   * { box-sizing: border-box; }
+  html, body {
+    overflow: hidden;
+  }
   body { @apply font-sans text-gray-900 bg-gray-50; }
   input, select, textarea {
     @apply outline-none;
@@ -40,14 +43,110 @@
   .badge-purple { @apply badge bg-purple-100 text-purple-800; }
   .badge-orange { @apply badge bg-orange-100 text-orange-800; }
 
-  .table-container { @apply overflow-x-auto rounded-xl border border-gray-200; }
+  .table-container { @apply overflow-hidden rounded-xl border border-gray-200; }
   .table { @apply w-full text-sm text-left; }
   .table thead { @apply bg-gray-50 text-gray-600 text-xs uppercase tracking-wide; }
   .table th { @apply px-4 py-3 font-semibold; }
   .table td { @apply px-4 py-3 text-gray-700; }
-  .table tbody tr { @apply border-t border-gray-100 hover:bg-gray-50 transition; }
+  .table tbody tr { @apply border-t border-gray-100 transition-colors; }
 
-  .stat-card { @apply card p-4 sm:p-5 flex items-center gap-3 sm:gap-4; }
+  /* Admin-wide 60fps GPU-composited hover highlight & enlargement with hover-intent delay */
+  main table tbody tr {
+    position: relative;
+    z-index: 0;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, background-color 180ms ease-out 0ms;
+  }
+  main table tbody tr:hover {
+    z-index: 10;
+    background-color: rgba(239, 246, 255, 0.96);
+    box-shadow: 0 10px 24px -4px rgba(37, 99, 235, 0.2);
+    transform: translate3d(0, -2px, 0);
+    transition-delay: 80ms;
+  }
+  main table tbody tr td {
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, color 160ms ease-out 0ms;
+  }
+  main table tbody tr:hover td {
+    transform: translate3d(0, 0, 0) scale(1.06);
+    transform-origin: center center;
+    color: #111827;
+    transition-delay: 80ms;
+  }
+  main table tbody tr:hover td:first-child {
+    transform-origin: left center;
+  }
+  main table tbody tr:hover td:last-child,
+  main table tbody tr:hover td.text-right {
+    transform-origin: right center;
+  }
+
+  .stat-card {
+    @apply card p-4 sm:p-5 flex items-center gap-3 sm:gap-4;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, border-color 180ms ease-out 0ms;
+  }
+  main .stat-card:hover {
+    position: relative;
+    z-index: 10;
+    transform: translate3d(0, -3px, 0) scale(1.04);
+    box-shadow: 0 12px 24px -6px rgba(37, 99, 235, 0.18);
+    border-color: #bfdbfe;
+    transition-delay: 80ms;
+  }
+  main .card div.divide-y > * {
+    position: relative;
+    z-index: 0;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, background-color 180ms ease-out 0ms;
+  }
+  main .card div.divide-y > *:hover {
+    z-index: 10;
+    background-color: #ffffff;
+    transform: translate3d(0, -1px, 0) scale(1.02);
+    box-shadow: 0 8px 20px -4px rgba(37, 99, 235, 0.16);
+    transition-delay: 80ms;
+  }
+  .hover-pop-row {
+    position: relative;
+    z-index: 0;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, background-color 180ms ease-out 0ms, border-color 180ms ease-out 0ms;
+  }
+  .hover-pop-row:hover {
+    z-index: 10;
+    background-color: #ffffff;
+    transform: translate3d(0, -2px, 0) scale(1.05);
+    box-shadow: 0 10px 22px -5px rgba(37, 99, 235, 0.18);
+    border-color: #bfdbfe;
+    transition-delay: 80ms;
+  }
+  .hover-pop-card {
+    position: relative;
+    z-index: 0;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1) 0ms, border-color 180ms ease-out 0ms;
+  }
+  .hover-pop-card:hover {
+    z-index: 10;
+    transform: translate3d(0, -3px, 0) scale(1.05);
+    box-shadow: 0 12px 24px -6px rgba(37, 99, 235, 0.18);
+    border-color: #bfdbfe;
+    transition-delay: 80ms;
+  }
   .stat-icon { @apply p-2.5 sm:p-3 rounded-xl flex-shrink-0; }
   .stat-value { @apply text-2xl font-bold text-gray-900 leading-tight; }
   .stat-label { @apply text-xs sm:text-sm text-gray-500 font-medium leading-snug break-words hyphens-none; }
@@ -60,14 +159,28 @@
   .page-title { @apply text-xl font-bold text-gray-900; }
 }
 
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+
 /* Mobile scroll for tables */
 @media (max-width: 640px) {
   .table-container { @apply -mx-4 rounded-none border-x-0; }
 }
 
-/* Smooth transitions */
-.fade-in { animation: fadeIn 0.2s ease-in; }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+/* Smooth 60fps GPU transitions */
+.fade-in { animation: fadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes fadeIn { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  main table tbody tr,
+  main table tbody tr td,
+  main .stat-card,
+  main .card div.divide-y > *,
+  .hover-pop-row,
+  .hover-pop-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}
 
 /* Leaflet map zoom control clearance above bottom nav bar */
 .leaflet-bottom.leaflet-left {

@@ -161,6 +161,8 @@ export default function MapPage() {
           mobile: parentFarmer?.mobile,
           area_acres: p.area_acres || p.area,
           culture_type: p.culture_type,
+          location: p.location,
+          salesperson_name: p.salesperson_name,
           address: p.gps_address,
           latitude: lat,
           longitude: lng,
@@ -649,9 +651,9 @@ export default function MapPage() {
             };">
               ${isFarmer ? 'Farmer' : 'Pond'}
             </span>
-            ${item.city ? `
+            ${(item.city || item.location) ? `
               <span style="font-size: 10px; color: #d1d5db;">•</span>
-              <span style="font-size: 11px; color: #6b7280; font-weight: 500;">${item.city}</span>
+              <span style="font-size: 11px; color: #6b7280; font-weight: 500;">${item.location || item.city}</span>
             ` : ''}
           </div>
 
@@ -661,7 +663,7 @@ export default function MapPage() {
 
           ${!isFarmer && item.farmer_name ? `
             <p style="color: #6b7280; font-size: 11px; margin: 0 0 2px 0;">
-              ${item.farmer_name} ${item.area_acres ? `· ${item.area_acres} Ac` : ''}
+              ${item.farmer_name}${item.area_acres ? ` · ${item.area_acres} Ac` : ''}${item.salesperson_name ? ` · ${item.salesperson_name}` : ''}
             </p>
           ` : ''}
 

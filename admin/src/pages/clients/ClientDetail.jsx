@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
@@ -6,6 +6,8 @@ import { clientApi, visitApi } from '../../services/api';
 import { PageSpinner } from '../../components/common/Spinner';
 import Badge from '../../components/common/Badge';
 import Modal from '../../components/common/Modal';
+import Pagination from '../../components/common/Pagination';
+import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 import { CLIENT_TYPES } from '../../constants';
 import { PhoneIcon, EnvelopeIcon, MapPinIcon, PencilIcon, NoSymbolIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
@@ -15,8 +17,8 @@ const CLIENT_TYPE_COLOR = { existing_client: 'green', new_prospect: 'blue', reta
 function InfoRow({ label, value }) {
   if (value === null || value === undefined || value === '') return null;
   return (
-    <div className="flex flex-col sm:flex-row sm:items-start gap-1 py-2 border-b border-gray-50 last:border-0">
-      <span className="text-xs font-medium text-gray-500 w-36 flex-shrink-0">{label}</span>
+    <div className="group hover-pop-row flex flex-col sm:flex-row sm:items-start gap-1 py-2 px-2.5 -mx-2.5 rounded-lg border-b border-gray-50 last:border-0">
+      <span className="text-xs font-medium text-gray-500 group-hover:text-blue-600 w-36 flex-shrink-0 transition-colors duration-150">{label}</span>
       <span className="text-sm text-gray-900 font-medium">{value}</span>
     </div>
   );
@@ -40,6 +42,13 @@ export default function ClientDetail() {
   const [closeModal, setCloseModal] = useState(false);
   const [closeReason, setCloseReason] = useState('');
   const [reactivateModal, setReactivateModal] = useState(false);
+  const [selectedTank, setSelectedTank] = useState(null);
+  const tankLimit = useViewportPageSize({ headerOffset: 470, rowHeight: 41, mobileHeaderOffset: 500, mobileRowHeight: 68, min: 4, max: 12 });
+  const [tankPage, setTankPage] = useState(1);
+
+  useEffect(() => {
+    setTankPage(1);
+  }, [tankLimit, id]);
 
   const closeFarmer = useMutation({
     mutationFn: (reason) => clientApi.update(id, { status: 'forcely_closed', close_reason: reason }),
@@ -90,6 +99,18 @@ export default function ClientDetail() {
   if (!profile) return <div className="text-center py-16 text-gray-500">Farmer not found</div>;
 
   const c = profile;
+  const allPonds = c.ponds || [];
+  const tankTotalPages = Math.max(1, Math.ceil(allPonds.length / tankLimit));
+  const safeTankPage = Math.min(tankPage, tankTotalPages);
+  const visiblePonds = allPonds.slice((safeTankPage - 1) * tankLimit, safeTankPage * tankLimit);
+  const tankMeta = allPonds.length > tankLimit ? {
+    page: safeTankPage,
+    limit: tankLimit,
+    total: allPonds.length,
+    totalPages: tankTotalPages,
+    hasPrev: safeTankPage > 1,
+    hasNext: safeTankPage < tankTotalPages,
+  } : null;
 
   return (
     <div className="space-y-6 fade-in">
@@ -138,19 +159,19 @@ export default function ClientDetail() {
 
       {/* Stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="card p-4 text-center">
+        <div className="card hover-pop-card p-4 text-center">
           <p className="text-2xl font-bold text-gray-900">
             {c.farm_extent_acres ? `${c.farm_extent_acres}` : (c.stats?.total_acres || '-')}
           </p>
           <p className="text-xs text-gray-500 mt-1">Farm Extent (Acres)</p>
         </div>
-        <div className="card p-4 text-center">
+        <div className="card hover-pop-card p-4 text-center">
           <p className="text-2xl font-bold text-gray-900">
             {c.number_of_tanks || (c.ponds?.length || 0)}
           </p>
           <p className="text-xs text-gray-500 mt-1">Number of Tanks</p>
         </div>
-        <div className="card p-4 text-center">
+        <div className="card hover-pop-card p-4 text-center">
           <p className="text-2xl font-bold text-gray-900">{c.stats?.visit_count || 0}</p>
           <p className="text-xs text-gray-500 mt-1">Total Visits</p>
         </div>
@@ -172,8 +193,10 @@ export default function ClientDetail() {
             )}
             <InfoRow label="Area / Mandal" value={c.area} />
             <InfoRow label="Village" value={c.village} />
+            {c.tank_locations && <InfoRow label="Tank Locations" value={c.tank_locations} />}
             <InfoRow label="Farm Extent" value={c.farm_extent_acres ? `${c.farm_extent_acres} Acres` : null} />
             <InfoRow label="Tanks" value={c.number_of_tanks ? `${c.number_of_tanks} Tanks` : null} />
+            {c.dealer_name && <InfoRow label="Dealer Name" value={c.dealer_name} />}
 
             {c.alternate_mobile && <InfoRow label="Alt Phone" value={c.alternate_mobile} />}
             {c.contact_person && <InfoRow label="Contact Person" value={c.contact_person} />}
@@ -233,112 +256,120 @@ export default function ClientDetail() {
               </Link>
             </div>
 
-            <div className="p-4 space-y-3">
-              {!c.ponds || c.ponds.length === 0 ? (
-                <p className="text-sm text-gray-400 text-center py-6">No tanks recorded yet</p>
-              ) : (
-                c.ponds.map((p, idx) => (
-                  <div key={p.id || idx} className="p-3.5 border border-gray-100 rounded-lg bg-gray-50/50 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-gray-900">
-                          {p.tank_number || p.pond_name || `Tank ${idx + 1}`}
-                        </span>
-                        {(p.tank_size || p.area_acres) && (
-                          <span className="text-xs text-gray-600 font-medium">
-                            · {p.tank_size || p.area_acres} Acres
-                          </span>
-                        )}
-                        {p.salinity !== null && p.salinity !== undefined && (
-                          <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-medium">
-                            {p.salinity} ppt
-                          </span>
-                        )}
-                      </div>
-                      <Badge color={p.status === 'active' ? 'green' : (p.status === 'harvested' ? 'yellow' : 'gray')}>
-                        {p.status || 'Active'}
-                      </Badge>
-                    </div>
-
-                    {/* Detailed Attributes */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-gray-600 pt-1">
-                      {p.soil_type && (
-                        <div>
-                          <span className="text-gray-400">Soil:</span>{' '}
-                          <span className="font-medium text-gray-800 capitalize">{p.soil_type}</span>
-                        </div>
-                      )}
-                      {p.hatchery_name && (
-                        <div>
-                          <span className="text-gray-400">Hatchery:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.hatchery_name}</span>
-                        </div>
-                      )}
-                      {p.brooder && (
-                        <div>
-                          <span className="text-gray-400">Brooder:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.brooder}</span>
-                        </div>
-                      )}
-                      {p.dealer_name && (
-                        <div>
-                          <span className="text-gray-400">Dealer:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.dealer_name}</span>
-                        </div>
-                      )}
-                      {(() => {
+            {!c.ponds || c.ponds.length === 0 ? (
+              <p className="text-sm text-gray-400 text-center py-8">No tanks recorded yet</p>
+            ) : (
+              <>
+                <div className="hidden sm:block table-container">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th className="py-2.5 px-3">Tank</th>
+                        <th className="py-2.5 px-3">Location</th>
+                        <th className="py-2.5 px-3">Extent</th>
+                        <th className="py-2.5 px-3">DOC</th>
+                        <th className="py-2.5 px-3">Dealer</th>
+                        <th className="py-2.5 px-3">Tech Exec</th>
+                        <th className="py-2.5 px-3">ASM</th>
+                        <th className="py-2.5 px-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visiblePonds.map((p, idx) => {
+                        const tankName = p.tank_number || p.pond_name || `Tank ${idx + 1}`;
+                        const size = p.tank_size || p.area_acres;
                         const baseDoc = p.seed_date ? null : (p.doc ?? null);
                         const docDate = p.doc_date ? String(p.doc_date).slice(0, 10) : null;
-                        const doc = baseDoc != null && docDate
-                          ? Math.max(0, Number(baseDoc) + Math.max(0, Math.floor((Date.now() - new Date(docDate).getTime()) / 86400000)))
-                          : baseDoc;
-                        return (doc != null && doc !== '' && !Number.isNaN(Number(doc))) ? (
-                          <div>
-                            <span className="text-gray-400">DOC:</span>{' '}
-                            <span className="font-semibold text-emerald-700">{Number(doc)} days</span>
-                          </div>
-                        ) : null;
-                      })()}
-                      {p.seed_date && (
-                        <div>
-                          <span className="text-gray-400">Stocking Date:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.seed_date.substring(0, 10)}</span>
-                        </div>
-                      )}
-                      {p.stocking_quantity_lakhs !== null && p.stocking_quantity_lakhs !== undefined && (
-                        <div>
-                          <span className="text-gray-400">Stocking number:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.stocking_quantity_lakhs} Lakhs</span>
-                        </div>
-                      )}
-                      {p.feed_type && (
-                        <div>
-                          <span className="text-gray-400">Feed:</span>{' '}
-                          <span className="font-medium text-gray-800">{p.feed_type}</span>
-                        </div>
-                      )}
-                    </div>
+                        const computedDoc = p.seed_date
+                          ? Math.max(0, Math.floor((Date.now() - new Date(p.seed_date).getTime()) / 86400000))
+                          : (baseDoc != null && docDate
+                            ? Math.max(0, Number(baseDoc) + Math.max(0, Math.floor((Date.now() - new Date(docDate).getTime()) / 86400000)))
+                            : baseDoc);
+                        const docDisplay = (computedDoc != null && computedDoc !== '' && !Number.isNaN(Number(computedDoc))) ? `${Number(computedDoc)} d` : null;
+                        const tankStatus = p.status || 'active';
+                        const statusLabel = tankStatus.charAt(0).toUpperCase() + tankStatus.slice(1);
+                        const statusClass = tankStatus === 'active' ? 'text-gray-800' : tankStatus === 'harvested' ? 'text-amber-700' : 'text-gray-400';
 
-                    {/* GPS Coordinates & Google Maps */}
-                    {p.latitude && p.longitude && (
-                      <div className="pt-1 flex items-center justify-between text-xs border-t border-gray-100">
-                        <span className="text-gray-400">
-                          GPS: {Number(p.latitude).toFixed(5)}, {Number(p.longitude).toFixed(5)}
-                        </span>
-                        <a
-                          href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-blue-600 hover:underline"
-                        >
-                          Directions ↗
-                        </a>
+                        return (
+                          <tr
+                            key={p.id || idx}
+                            onClick={() => setSelectedTank({ ...p, _tankName: tankName, _docDisplay: docDisplay })}
+                            className="group cursor-pointer"
+                          >
+                            <td className="py-2.5 px-3 font-medium text-gray-900 group-hover:text-blue-700 whitespace-nowrap">
+                              {tankName}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[140px] truncate" title={p.location || ''}>
+                              {p.location || <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-700 whitespace-nowrap">
+                              {size ? (
+                                <span>{size} <span className="text-[10px] text-gray-400">Ac</span></span>
+                              ) : (
+                                <span className="text-gray-300">—</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-700 whitespace-nowrap">
+                              {docDisplay || <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[140px] truncate" title={p.dealer_name || ''}>
+                              {p.dealer_name || <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[130px] truncate" title={p.salesperson_name || ''}>
+                              {p.salesperson_name || <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-gray-600 max-w-[130px] truncate" title={p.manager_name || ''}>
+                              {p.manager_name || <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs font-medium whitespace-nowrap">
+                              <span className={statusClass}>{statusLabel}</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Rows */}
+                <div className="sm:hidden divide-y divide-gray-100">
+                  {visiblePonds.map((p, idx) => {
+                    const tankName = p.tank_number || p.pond_name || `Tank ${idx + 1}`;
+                    const size = p.tank_size || p.area_acres;
+                    const baseDoc = p.seed_date ? null : (p.doc ?? null);
+                    const docDate = p.doc_date ? String(p.doc_date).slice(0, 10) : null;
+                    const computedDoc = p.seed_date
+                      ? Math.max(0, Math.floor((Date.now() - new Date(p.seed_date).getTime()) / 86400000))
+                      : (baseDoc != null && docDate
+                        ? Math.max(0, Number(baseDoc) + Math.max(0, Math.floor((Date.now() - new Date(docDate).getTime()) / 86400000)))
+                        : baseDoc);
+                    const docDisplay = (computedDoc != null && computedDoc !== '' && !Number.isNaN(Number(computedDoc))) ? `${Number(computedDoc)} d` : null;
+                    const tankStatus = p.status || 'active';
+                    const statusLabel = tankStatus.charAt(0).toUpperCase() + tankStatus.slice(1);
+                    const statusClass = tankStatus === 'active' ? 'text-gray-700' : tankStatus === 'harvested' ? 'text-amber-700' : 'text-gray-400';
+                    return (
+                      <div
+                        key={p.id || idx}
+                        onClick={() => setSelectedTank({ ...p, _tankName: tankName, _docDisplay: docDisplay })}
+                        className="group px-4 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-gray-900 group-hover:text-blue-700 truncate transition-colors duration-150">{tankName}</span>
+                            {size && <span className="text-xs text-gray-500">{size} Ac</span>}
+                          </div>
+                          <p className="text-xs text-gray-500 mt-0.5 truncate">
+                            {[p.location, p.dealer_name, p.salesperson_name, p.manager_name].filter(Boolean).join(' · ') || '—'}
+                          </p>
+                        </div>
+                        <span className={`text-xs font-medium shrink-0 ${statusClass}`}>{statusLabel}</span>
                       </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+                    );
+                  })}
+                </div>
+                <Pagination meta={tankMeta} onPageChange={setTankPage} />
+              </>
+            )}
           </div>
 
           {/* Recent Visits */}
@@ -350,7 +381,7 @@ export default function ClientDetail() {
             <div className="divide-y divide-gray-50">
               {visits?.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No visits yet</p>}
               {visits?.map(v => (
-                <div key={v.id} className="px-6 py-3 flex items-center justify-between">
+                <div key={v.id} className="group px-6 py-3 flex items-center justify-between">
                   <div>
                     <Link to={`/visits/${v.id}`} className="text-sm font-medium text-gray-800 hover:text-blue-600">
                       {v.meeting_type?.replace(/_/g, ' ') || 'Visit'}
@@ -418,6 +449,87 @@ export default function ClientDetail() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(selectedTank)}
+        onClose={() => setSelectedTank(null)}
+        title={selectedTank?._tankName || selectedTank?.tank_number || selectedTank?.pond_name || 'Tank Details'}
+        size="md"
+      >
+        {selectedTank && (
+          <div className="space-y-3 text-sm">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+              <div className="flex items-center gap-2 text-xs text-gray-600">
+                {(selectedTank.tank_size || selectedTank.area_acres) && (
+                  <span className="font-medium text-gray-900">{selectedTank.tank_size || selectedTank.area_acres} Acres</span>
+                )}
+                {selectedTank.salinity != null && selectedTank.salinity !== '' && (
+                  <span>· {selectedTank.salinity} ppt</span>
+                )}
+                {selectedTank.location && <span>· {selectedTank.location}</span>}
+              </div>
+              <Badge color={selectedTank.status === 'active' ? 'green' : selectedTank.status === 'harvested' ? 'yellow' : 'gray'}>
+                {selectedTank.status || 'Active'}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-sm">
+              {selectedTank.soil_type && (
+                <div><span className="text-xs text-gray-400 block">Soil Type</span><span className="font-semibold text-gray-900 capitalize">{selectedTank.soil_type}</span></div>
+              )}
+              {selectedTank.hatchery_name && (
+                <div><span className="text-xs text-gray-400 block">Hatchery</span><span className="font-semibold text-gray-900">{selectedTank.hatchery_name}</span></div>
+              )}
+              {selectedTank.brooder && (
+                <div><span className="text-xs text-gray-400 block">Brooder</span><span className="font-semibold text-gray-900">{selectedTank.brooder}</span></div>
+              )}
+              {selectedTank.dealer_name && (
+                <div><span className="text-xs text-gray-400 block">Dealer</span><span className="font-semibold text-gray-900">{selectedTank.dealer_name}</span></div>
+              )}
+              {selectedTank._docDisplay && (
+                <div><span className="text-xs text-gray-400 block">DOC</span><span className="font-semibold text-gray-900">{selectedTank._docDisplay}</span></div>
+              )}
+              {selectedTank.seed_date && (
+                <div><span className="text-xs text-gray-400 block">Seed Date</span><span className="font-semibold text-gray-900">{String(selectedTank.seed_date).slice(0, 10)}</span></div>
+              )}
+              {selectedTank.stocking_quantity_lakhs != null && selectedTank.stocking_quantity_lakhs !== '' && (
+                <div><span className="text-xs text-gray-400 block">Stocking</span><span className="font-semibold text-gray-900">{selectedTank.stocking_quantity_lakhs} Lakhs</span></div>
+              )}
+              {selectedTank.feed_type && (
+                <div><span className="text-xs text-gray-400 block">Feed Type</span><span className="font-semibold text-gray-900">{selectedTank.feed_type}</span></div>
+              )}
+              {selectedTank.salesperson_name && (
+                <div><span className="text-xs text-gray-400 block">Tech Exec</span><span className="font-semibold text-gray-900">{selectedTank.salesperson_name}</span></div>
+              )}
+              {selectedTank.manager_name && (
+                <div><span className="text-xs text-gray-400 block">ASM</span><span className="font-semibold text-gray-900">{selectedTank.manager_name}</span></div>
+              )}
+            </div>
+
+            {selectedTank.remarks && (
+              <p className="text-xs text-gray-600 bg-gray-50 p-2.5 rounded-lg">{selectedTank.remarks}</p>
+            )}
+
+            <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
+              {selectedTank.latitude && selectedTank.longitude ? (
+                <a
+                  href={`https://www.google.com/maps?q=${selectedTank.latitude},${selectedTank.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-blue-600 hover:underline"
+                >
+                  Directions ({Number(selectedTank.latitude).toFixed(5)}, {Number(selectedTank.longitude).toFixed(5)}) ↗
+                </a>
+              ) : (
+                <span className="text-xs text-gray-400">No GPS coordinates</span>
+              )}
+              <button type="button" onClick={() => setSelectedTank(null)} className="btn-secondary btn-sm">
+                Close
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

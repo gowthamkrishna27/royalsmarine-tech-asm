@@ -136,7 +136,10 @@ export default function Reports() {
   const farmerOptions = useMemo(() => {
     let list = filterMeta?.farmers || [];
     if (technicianId) {
-      list = list.filter((f) => String(f.assigned_salesperson_id) === String(technicianId));
+      list = list.filter((f) =>
+        String(f.assigned_salesperson_id) === String(technicianId) ||
+        (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.map(String).includes(String(technicianId)))
+      );
     } else if (asmId) {
       const techIdsUnderAsm = new Set(
         (filterMeta?.techs || [])
@@ -146,10 +149,16 @@ export default function Reports() {
       list = list.filter(
         (f) =>
           String(f.assigned_manager_id) === String(asmId) ||
-          techIdsUnderAsm.has(String(f.assigned_salesperson_id))
+          (Array.isArray(f.assigned_manager_ids) && f.assigned_manager_ids.map(String).includes(String(asmId))) ||
+          techIdsUnderAsm.has(String(f.assigned_salesperson_id)) ||
+          (Array.isArray(f.assigned_salesperson_ids) && f.assigned_salesperson_ids.some((id) => techIdsUnderAsm.has(String(id))))
       );
     } else if (region) {
-      list = list.filter((f) => (f.region || '').toLowerCase() === region.toLowerCase());
+      const rLow = region.toLowerCase();
+      list = list.filter((f) =>
+        (f.region || '').toLowerCase() === rLow ||
+        (Array.isArray(f.regions) && f.regions.some((r) => r.toLowerCase() === rLow))
+      );
     }
     return list.map((f) => ({
       value: String(f.id),
@@ -188,7 +197,11 @@ export default function Reports() {
     setPage(1);
     if (farmerId && newTechId) {
       const curFarmer = (filterMeta?.farmers || []).find((f) => String(f.id) === String(farmerId));
-      if (curFarmer && String(curFarmer.assigned_salesperson_id) !== String(newTechId)) {
+      const matchesTech = curFarmer && (
+        String(curFarmer.assigned_salesperson_id) === String(newTechId) ||
+        (Array.isArray(curFarmer.assigned_salesperson_ids) && curFarmer.assigned_salesperson_ids.map(String).includes(String(newTechId)))
+      );
+      if (curFarmer && !matchesTech) {
         setFarmerId('');
       }
     }

@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs/dist/exceljs.min.js';
 import { userApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { downloadBlob } from '../../hooks/useApi';
+import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 import { PageSpinner } from '../../components/common/Spinner';
 import Pagination from '../../components/common/Pagination';
 import Badge from '../../components/common/Badge';
@@ -1092,6 +1093,7 @@ export default function Users() {
   };
 
   const initialRole = getRoleFromParam(searchParams.get('role'));
+  const limit = useViewportPageSize({ headerOffset: 285, rowHeight: 46, mobileHeaderOffset: 310, mobileRowHeight: 92, min: 5, max: 20 });
   const [page, setPage] = useState(1);
   const [role, setRole] = useState(initialRole);
   const [status, setStatus] = useState(searchParams.get('status') || '');
@@ -1112,9 +1114,13 @@ export default function Users() {
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [limit]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['users', page, role, status, search],
-    queryFn: () => userApi.list({ page, limit: 20, role, status, search }).then(r => r.data),
+    queryKey: ['users', page, limit, role, status, search],
+    queryFn: () => userApi.list({ page, limit, role, status, search }).then(r => r.data),
   });
 
   const { data: roles } = useQuery({

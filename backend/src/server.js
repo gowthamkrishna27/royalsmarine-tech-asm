@@ -166,6 +166,17 @@ app.listen(PORT, async () => {
       await sequelize.query('RENAME TABLE clients TO farmers;');
       logger.info('Renamed clients table to farmers.');
     }
+    // Ensure farmers.dealer_name column exists before refreshing clients view
+    try {
+      const [farmerCols] = await sequelize.query('DESCRIBE farmers;');
+      const fColNames = farmerCols.map(c => c.Field);
+      if (!fColNames.includes('dealer_name')) {
+        await sequelize.query('ALTER TABLE farmers ADD COLUMN dealer_name VARCHAR(200) NULL AFTER village;');
+        logger.info('Added dealer_name column to farmers table.');
+      }
+    } catch (fColErr) {
+      logger.warn('Farmers column verify note: ' + fColErr.message);
+    }
     await sequelize.query('CREATE OR REPLACE VIEW clients AS SELECT * FROM farmers;');
     await sequelize.query('SET FOREIGN_KEY_CHECKS = 1;');
     logger.info('Database tables verified: farmers table active with compatibility view.');
@@ -184,6 +195,18 @@ app.listen(PORT, async () => {
       if (!colNames.includes('doc_date')) {
         await sequelize.query('ALTER TABLE ponds ADD COLUMN doc_date DATE NULL;');
         logger.info('Added doc_date column to ponds table.');
+      }
+      if (!colNames.includes('location')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN location VARCHAR(150) NULL;');
+        logger.info('Added location column to ponds table.');
+      }
+      if (!colNames.includes('assigned_salesperson_id')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_salesperson_id INT NULL;');
+        logger.info('Added assigned_salesperson_id column to ponds table.');
+      }
+      if (!colNames.includes('assigned_manager_id')) {
+        await sequelize.query('ALTER TABLE ponds ADD COLUMN assigned_manager_id INT NULL;');
+        logger.info('Added assigned_manager_id column to ponds table.');
       }
     } catch (colErr) {
       logger.warn('Ponds column verify note: ' + colErr.message);

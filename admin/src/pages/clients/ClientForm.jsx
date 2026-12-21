@@ -21,6 +21,8 @@ export default function ClientForm() {
   const [loading, setLoading] = useState(false);
   const [mapTarget, setMapTarget] = useState(null); // null | { type: 'farm' } | { type: 'tank', index: number, mode?: 'pin'|'walk' }
   const [mappingChoiceTarget, setMappingChoiceTarget] = useState(null); // null | { type: 'tank', index: number }
+  const [targetExistingFarmer, setTargetExistingFarmer] = useState(null);
+  const [lookupMatches, setLookupMatches] = useState([]);
 
   const { data: teamUsers } = useQuery({
     queryKey: ['team-users'],
@@ -40,11 +42,13 @@ export default function ClientForm() {
             soil_type: 'loam',
             hatchery_name: '',
             brooder: '',
-            dealer_name: '',
             seed_date: '',
             stocking_quantity_lakhs: '',
             feed_type: '',
             doc: '',
+            location: '',
+            assigned_salesperson_id: '',
+            assigned_manager_id: '',
             status: 'active',
             latitude: '',
             longitude: '',
@@ -76,6 +80,10 @@ export default function ClientForm() {
         }
       });
       if (existing.ponds && Array.isArray(existing.ponds)) {
+        const firstPondDealer = existing.ponds.find(p => p.dealer_name && String(p.dealer_name).trim())?.dealer_name || '';
+        if (!existing.dealer_name && firstPondDealer) {
+          setValue('dealer_name', firstPondDealer);
+        }
         const loadedTanks = existing.ponds.map(p => ({
           ...p,
           tank_number: p.tank_number || p.pond_name || '',
@@ -84,11 +92,13 @@ export default function ClientForm() {
           soil_type: p.soil_type || 'loam',
           hatchery_name: p.hatchery_name || '',
           brooder: p.brooder || '',
-          dealer_name: p.dealer_name || '',
           seed_date: p.seed_date ? p.seed_date.substring(0, 10) : '',
           stocking_quantity_lakhs: p.stocking_quantity_lakhs ?? '',
           feed_type: p.feed_type || '',
           doc: p.doc ?? '',
+          location: p.location || '',
+          assigned_salesperson_id: p.assigned_salesperson_id ? String(p.assigned_salesperson_id) : '',
+          assigned_manager_id: p.assigned_manager_id ? String(p.assigned_manager_id) : '',
         }));
         setTanks(loadedTanks);
         setValue('number_of_tanks', existing.number_of_tanks || loadedTanks.length);
@@ -110,11 +120,13 @@ export default function ClientForm() {
           soil_type: 'loam',
           hatchery_name: '',
           brooder: '',
-            dealer_name: '',
           seed_date: '',
           stocking_quantity_lakhs: '',
           feed_type: '',
           doc: '',
+          location: '',
+          assigned_salesperson_id: '',
+          assigned_manager_id: '',
           status: 'active',
           latitude: '',
           longitude: '',
@@ -136,6 +148,12 @@ export default function ClientForm() {
       }
       if (field === 'tank_size') {
         copy[index].area_acres = value;
+      }
+      if (field === 'assigned_salesperson_id' && value && teamUsers) {
+        const chosenTech = teamUsers.find(u => String(u.id) === String(value));
+        if (chosenTech?.manager_id) {
+          copy[index].assigned_manager_id = String(chosenTech.manager_id);
+        }
       }
       return copy;
     });
@@ -168,11 +186,13 @@ export default function ClientForm() {
               soil_type: 'loam',
               hatchery_name: '',
               brooder: '',
-            dealer_name: '',
               seed_date: '',
               stocking_quantity_lakhs: '',
               feed_type: '',
               doc: '',
+              location: '',
+              assigned_salesperson_id: '',
+              assigned_manager_id: '',
               status: 'active',
               latitude: '',
               longitude: '',
@@ -191,12 +211,47 @@ export default function ClientForm() {
   };
 
   const onSubmit = async (data) => {
+    if (targetExistingFarmer) {
+      if (tanks.length === 0) {
+        toast.error('Please add at least 1 tank');
+        return;
+      }
+      setLoading(true);
+      try {
+        for (const t of tanks) {
+          await clientApi.addPond(targetExistingFarmer.id, {
+            ...t,
+            pond_name: t.tank_number || t.pond_name,
+            area_acres: t.tank_size || t.area_acres || null,
+            tank_size: t.tank_size || t.area_acres || null,
+          });
+        }
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ['clients'] }),
+          qc.invalidateQueries({ queryKey: ['clients-list'] }),
+          qc.invalidateQueries({ queryKey: ['client', String(targetExistingFarmer.id)] }),
+          qc.invalidateQueries({ queryKey: ['client-profile', String(targetExistingFarmer.id)] }),
+        ]);
+        toast.success(`Added ${tanks.length} tank${tanks.length === 1 ? '' : 's'} to ${targetExistingFarmer.company_name}`);
+        navigate(`/clients/${targetExistingFarmer.id}`);
+        return;
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Failed to add tank');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true);
+    const dealerName = data.dealer_name?.trim() || '';
     const payload = {
       ...data,
-      number_of_tanks: tanks.length > 0 ? tanks.length : (data.number_of_tanks || 0),
+      dealer_name: dealerName,
+      number_of_tanks: tanks.length > 0 ? tanks.length : (Number(data.number_of_tanks) || 0),
       ponds: tanks.map(t => ({
         ...t,
+        dealer_name: dealerName,
         pond_name: t.tank_number || t.pond_name,
         area_acres: t.tank_size || t.area_acres || null,
         tank_size: t.tank_size || t.area_acres || null,
@@ -225,7 +280,12 @@ export default function ClientForm() {
       }
       navigate(`/clients/${id}`);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save farmer');
+      if (err.response?.status === 409 && err.response?.data?.existing_client) {
+        setLookupMatches([err.response.data.existing_client]);
+        toast.error('Farmer already exists — click "Add Tank" to attach your tank');
+      } else {
+        toast.error(err.response?.data?.message || 'Failed to save farmer');
+      }
     } finally {
       setLoading(false);
     }
@@ -233,13 +293,63 @@ export default function ClientForm() {
 
   const lat = watch('latitude');
   const lng = watch('longitude');
+  const companyNameInput = watch('company_name');
+  const mobileInput = watch('mobile');
+
+  useEffect(() => {
+    if (isEdit || targetExistingFarmer) {
+      setLookupMatches([]);
+      return;
+    }
+    const mobileDigits = String(mobileInput || '').replace(/\D/g, '');
+    const nameStr = String(companyNameInput || '').trim();
+    if (mobileDigits.length < 5 && nameStr.length < 3) {
+      setLookupMatches([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await clientApi.lookup({
+          mobile: mobileDigits.length >= 5 ? mobileDigits : undefined,
+          search: nameStr.length >= 3 ? nameStr : undefined,
+        });
+        setLookupMatches(res.data?.data || []);
+      } catch {
+        setLookupMatches([]);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [isEdit, targetExistingFarmer, mobileInput, companyNameInput]);
+
+  const selectExistingFarmer = (farmer) => {
+    setTargetExistingFarmer(farmer);
+    setLookupMatches([]);
+    setTanks(prev => {
+      if (
+        prev.length === 1 &&
+        prev[0].tank_number === 'Tank 1' &&
+        !prev[0].tank_size &&
+        !prev[0].salinity
+      ) {
+        const nextNum = (Number(farmer.number_of_tanks || 0) || 1) + 1;
+        return [{ ...prev[0], tank_number: `Tank ${nextNum}`, pond_name: `Tank ${nextNum}` }];
+      }
+      return prev;
+    });
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="page-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="page-title">{isEdit ? 'Edit Farmer' : 'Add New Farmer'}</h1>
-          <p className="text-sm text-gray-500">Record farmer details and tank information</p>
+          <h1 className="page-title">
+            {isEdit ? 'Edit Farmer' : targetExistingFarmer ? 'Add Tank to Farmer' : 'Add New Farmer'}
+          </h1>
+          <p className="text-sm text-gray-500">
+            {targetExistingFarmer
+              ? `Adding new tank details for ${targetExistingFarmer.company_name}`
+              : 'Record farmer details and tank information'}
+          </p>
         </div>
         <div className="inline-flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200/80 px-3 py-1.5 rounded-lg self-start sm:self-auto font-medium">
           <span>💡</span>
@@ -247,13 +357,60 @@ export default function ClientForm() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      <form
+        onSubmit={
+          targetExistingFarmer
+            ? (e) => { e.preventDefault(); onSubmit({}); }
+            : handleSubmit(onSubmit)
+        }
+        className="space-y-6"
+      >
         {/* 1. Basic Information */}
         <div className="card">
-          <div className="card-header">
+          <div className="card-header flex items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-900">1. Basic Information</h3>
+            {targetExistingFarmer && (
+              <button
+                type="button"
+                onClick={() => setTargetExistingFarmer(null)}
+                className="text-xs text-blue-600 hover:underline font-medium"
+              >
+                Create New Farmer Instead
+              </button>
+            )}
           </div>
-          <div className="card-body grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+
+          {targetExistingFarmer ? (
+            <div className="card-body py-3 flex items-center justify-between gap-3">
+              <div className="text-sm font-medium text-gray-900 truncate">
+                {targetExistingFarmer.company_name}
+                <span className="text-xs font-normal text-gray-500 ml-2">
+                  {[targetExistingFarmer.mobile, targetExistingFarmer.village || targetExistingFarmer.area || targetExistingFarmer.city, targetExistingFarmer.existing_tank_names].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="card-body grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {!isEdit && lookupMatches.length > 0 && (
+                <div className="sm:col-span-2 lg:col-span-3 space-y-1.5">
+                  {lookupMatches.map((f) => (
+                    <div key={f.id} className="flex items-center justify-between gap-2 border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-xs">
+                      <span className="truncate text-gray-700">
+                        <span className="font-medium text-gray-900">{f.company_name}</span>
+                        {f.mobile ? ` · ${f.mobile}` : ''}
+                        {f.existing_tank_names ? ` · ${f.existing_tank_names}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => selectExistingFarmer(f)}
+                        className="btn-secondary btn-sm py-1 px-2.5 text-xs shrink-0"
+                      >
+                        Add Tank
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             {/* Farmer Name */}
             <div className="sm:col-span-2 lg:col-span-2">
               <label className="label">Farmer Name <span className="text-red-500">*</span></label>
@@ -317,11 +474,11 @@ export default function ClientForm() {
               <input
                 {...register('number_of_tanks', {
                   required: 'Number of tanks is required',
-                  min: { value: 1, message: 'Must have at least 1 tank' }
+                  min: { value: 0, message: 'Number of tanks cannot be negative' }
                 })}
                 type="number"
-                min="1"
-                placeholder="e.g. 4"
+                min="0"
+                placeholder="e.g. 0 or 4"
                 onChange={handleTankCountChange}
                 className={`input ${errors.number_of_tanks ? 'input-error' : ''}`}
               />
@@ -335,6 +492,17 @@ export default function ClientForm() {
                 {...register('alternate_mobile')}
                 type="tel"
                 placeholder="Optional secondary phone"
+                className="input"
+              />
+            </div>
+
+            {/* Dealer Name */}
+            <div>
+              <label className="label">Dealer Name</label>
+              <input
+                {...register('dealer_name')}
+                type="text"
+                placeholder="e.g. Krishna Aqua Dealers"
                 className="input"
               />
             </div>
@@ -393,6 +561,7 @@ export default function ClientForm() {
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* 2. Tank Information */}
@@ -523,18 +692,6 @@ export default function ClientForm() {
                       />
                     </div>
 
-                    {/* Dealer Name */}
-                    <div>
-                      <label className="label text-xs">Dealer Name</label>
-                      <input
-                        type="text"
-                        value={tank.dealer_name || ''}
-                        onChange={(e) => updateTankField(idx, 'dealer_name', e.target.value)}
-                        placeholder="e.g. Krishna Aqua Dealers"
-                        className="input py-1.5 text-sm"
-                      />
-                    </div>
-
                     {/* Seed Date */}
                     <div>
                       <label className="label text-xs">Seed Date</label>
@@ -587,6 +744,55 @@ export default function ClientForm() {
                         className="input py-1.5 text-sm"
                       />
                     </div>
+
+                    {/* Tank Location / Area */}
+                    <div>
+                      <label className="label text-xs">Location</label>
+                      <input
+                        type="text"
+                        value={tank.location || ''}
+                        onChange={(e) => updateTankField(idx, 'location', e.target.value)}
+                        placeholder="e.g. Bhimavaram"
+                        className="input py-1.5 text-sm"
+                      />
+                    </div>
+
+                    {/* Per-Tank Technical Executive & ASM */}
+                    {isManagerOrAdmin && (
+                      <>
+                        <div>
+                          <label className="label text-xs">Technical Executive</label>
+                          <select
+                            value={tank.assigned_salesperson_id || ''}
+                            onChange={(e) => updateTankField(idx, 'assigned_salesperson_id', e.target.value)}
+                            className="input py-1.5 text-sm"
+                          >
+                            <option value="">Default</option>
+                            {teamUsers?.filter(u => (u.status ? u.status === 'active' : true) && u.role !== 'sales_manager')?.map(u => (
+                              <option key={u.id} value={u.id}>
+                                {u.full_name}{u.area ? ` (${u.area})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="label text-xs">ASM</label>
+                          <select
+                            value={tank.assigned_manager_id || ''}
+                            onChange={(e) => updateTankField(idx, 'assigned_manager_id', e.target.value)}
+                            className="input py-1.5 text-sm"
+                          >
+                            <option value="">Auto</option>
+                            {teamUsers?.filter(u => (u.status ? u.status === 'active' : true) && u.role === 'sales_manager')?.map(u => (
+                              <option key={u.id} value={u.id}>
+                                {u.full_name}{u.region ? ` (${u.region})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Tank Coordinates & Mapping Action */}
@@ -621,17 +827,19 @@ export default function ClientForm() {
         </div>
 
         {/* Remarks / Notes */}
-        <div className="card">
-          <div className="card-header"><h3 className="font-semibold text-gray-900">Remarks & Notes</h3></div>
-          <div className="card-body">
-            <textarea
-              {...register('notes')}
-              rows={2}
-              placeholder="Any additional notes about the farmer or farm..."
-              className="input"
-            />
+        {!targetExistingFarmer && (
+          <div className="card">
+            <div className="card-header"><h3 className="font-semibold text-gray-900">Remarks & Notes</h3></div>
+            <div className="card-body">
+              <textarea
+                {...register('notes')}
+                rows={2}
+                placeholder="Any additional notes about the farmer or farm..."
+                className="input"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Action Buttons */}
         <div className="flex gap-3 justify-end sm:pr-20 pb-8 sm:pb-12">
@@ -639,7 +847,7 @@ export default function ClientForm() {
             Cancel
           </button>
           <button type="submit" disabled={loading} className="btn-primary">
-            {loading ? <><Spinner size="sm" /> Saving...</> : isEdit ? 'Update Farmer' : 'Create Farmer'}
+            {loading ? <><Spinner size="sm" /> Saving...</> : isEdit ? 'Update Farmer' : targetExistingFarmer ? 'Add Tank to Farmer' : 'Create Farmer'}
           </button>
         </div>
       </form>

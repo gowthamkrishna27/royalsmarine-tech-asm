@@ -186,8 +186,10 @@ export default function ClientDetail() {
             )}
             <InfoRow label="Area / Mandal" value={c.area} />
             <InfoRow label="Village" value={c.village} />
+            {c.tank_locations && <InfoRow label="Tank Locations" value={c.tank_locations} />}
             <InfoRow label="Farm Extent" value={c.farm_extent_acres ? `${c.farm_extent_acres} Acres` : null} />
             <InfoRow label="Tanks" value={c.number_of_tanks ? `${c.number_of_tanks} Tanks` : null} />
+            {c.dealer_name && <InfoRow label="Dealer Name" value={c.dealer_name} />}
 
             {c.alternate_mobile && <InfoRow label="Alt Phone" value={c.alternate_mobile} />}
             {c.contact_person && <InfoRow label="Contact Person" value={c.contact_person} />}
@@ -217,6 +219,7 @@ export default function ClientDetail() {
               </div>
             )}
             <InfoRow label="Technical Executive" value={c.salesperson_name} />
+            <InfoRow label="Area Sales Manager (ASM)" value={c.manager_name} />
             {c.close_reason && <InfoRow label="Close Reason" value={c.close_reason} />}
             {c.notes && (
               <div className="mt-3 p-3 bg-gray-50 rounded-lg text-xs text-gray-600">
@@ -322,6 +325,24 @@ export default function ClientDetail() {
                         <div>
                           <span className="text-gray-400">Feed:</span>{' '}
                           <span className="font-medium text-gray-800">{p.feed_type}</span>
+                        </div>
+                      )}
+                      {p.location && (
+                        <div>
+                          <span className="text-gray-400">Location:</span>{' '}
+                          <span className="font-medium text-gray-800">{p.location}</span>
+                        </div>
+                      )}
+                      {p.salesperson_name && (
+                        <div>
+                          <span className="text-gray-400">Tech Exec:</span>{' '}
+                          <span className="font-medium text-gray-800">{p.salesperson_name}</span>
+                        </div>
+                      )}
+                      {p.manager_name && (
+                        <div>
+                          <span className="text-gray-400">ASM:</span>{' '}
+                          <span className="font-medium text-gray-800">{p.manager_name}</span>
                         </div>
                       )}
                     </div>
