@@ -40,7 +40,6 @@ export default function ClientForm() {
             soil_type: 'loam',
             hatchery_name: '',
             brooder: '',
-            dealer_name: '',
             seed_date: '',
             stocking_quantity_lakhs: '',
             feed_type: '',
@@ -76,6 +75,10 @@ export default function ClientForm() {
         }
       });
       if (existing.ponds && Array.isArray(existing.ponds)) {
+        const firstPondDealer = existing.ponds.find(p => p.dealer_name && String(p.dealer_name).trim())?.dealer_name || '';
+        if (!existing.dealer_name && firstPondDealer) {
+          setValue('dealer_name', firstPondDealer);
+        }
         const loadedTanks = existing.ponds.map(p => ({
           ...p,
           tank_number: p.tank_number || p.pond_name || '',
@@ -84,7 +87,6 @@ export default function ClientForm() {
           soil_type: p.soil_type || 'loam',
           hatchery_name: p.hatchery_name || '',
           brooder: p.brooder || '',
-          dealer_name: p.dealer_name || '',
           seed_date: p.seed_date ? p.seed_date.substring(0, 10) : '',
           stocking_quantity_lakhs: p.stocking_quantity_lakhs ?? '',
           feed_type: p.feed_type || '',
@@ -110,7 +112,6 @@ export default function ClientForm() {
           soil_type: 'loam',
           hatchery_name: '',
           brooder: '',
-          dealer_name: '',
           seed_date: '',
           stocking_quantity_lakhs: '',
           feed_type: '',
@@ -168,7 +169,6 @@ export default function ClientForm() {
               soil_type: 'loam',
               hatchery_name: '',
               brooder: '',
-              dealer_name: '',
               seed_date: '',
               stocking_quantity_lakhs: '',
               feed_type: '',
@@ -192,11 +192,14 @@ export default function ClientForm() {
 
   const onSubmit = async (data) => {
     setLoading(true);
+    const dealerName = data.dealer_name?.trim() || '';
     const payload = {
       ...data,
-      number_of_tanks: tanks.length > 0 ? tanks.length : (data.number_of_tanks || 0),
+      dealer_name: dealerName,
+      number_of_tanks: tanks.length > 0 ? tanks.length : (Number(data.number_of_tanks) || 0),
       ponds: tanks.map(t => ({
         ...t,
+        dealer_name: dealerName,
         pond_name: t.tank_number || t.pond_name,
         area_acres: t.tank_size || t.area_acres || null,
         tank_size: t.tank_size || t.area_acres || null,
@@ -311,11 +314,11 @@ export default function ClientForm() {
               <input
                 {...register('number_of_tanks', {
                   required: 'Number of tanks is required',
-                  min: { value: 1, message: 'Must have at least 1 tank' }
+                  min: { value: 0, message: 'Number of tanks cannot be negative' }
                 })}
                 type="number"
-                min="1"
-                placeholder="e.g. 4"
+                min="0"
+                placeholder="e.g. 0 or 4"
                 onChange={handleTankCountChange}
                 className={`input ${errors.number_of_tanks ? 'input-error' : ''}`}
               />
@@ -329,6 +332,17 @@ export default function ClientForm() {
                 {...register('alternate_mobile')}
                 type="tel"
                 placeholder="Optional secondary phone"
+                className="input"
+              />
+            </div>
+
+            {/* Dealer Name */}
+            <div>
+              <label className="label">Dealer Name</label>
+              <input
+                {...register('dealer_name')}
+                type="text"
+                placeholder="e.g. Krishna Aqua Dealers"
                 className="input"
               />
             </div>
@@ -513,18 +527,6 @@ export default function ClientForm() {
                         value={tank.brooder || ''}
                         onChange={(e) => updateTankField(idx, 'brooder', e.target.value)}
                         placeholder="e.g. Kona Bay / SIS"
-                        className="input py-1.5 text-sm"
-                      />
-                    </div>
-
-                    {/* Dealer Name */}
-                    <div>
-                      <label className="label text-xs">Dealer Name</label>
-                      <input
-                        type="text"
-                        value={tank.dealer_name || ''}
-                        onChange={(e) => updateTankField(idx, 'dealer_name', e.target.value)}
-                        placeholder="e.g. Krishna Aqua Dealers"
                         className="input py-1.5 text-sm"
                       />
                     </div>

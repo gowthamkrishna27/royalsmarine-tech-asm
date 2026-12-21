@@ -174,6 +174,7 @@ export default function ClientDetail() {
             <InfoRow label="Village" value={c.village} />
             <InfoRow label="Farm Extent" value={c.farm_extent_acres ? `${c.farm_extent_acres} Acres` : null} />
             <InfoRow label="Tanks" value={c.number_of_tanks ? `${c.number_of_tanks} Tanks` : null} />
+            {c.dealer_name && <InfoRow label="Dealer Name" value={c.dealer_name} />}
 
             {c.alternate_mobile && <InfoRow label="Alt Phone" value={c.alternate_mobile} />}
             {c.contact_person && <InfoRow label="Contact Person" value={c.contact_person} />}
