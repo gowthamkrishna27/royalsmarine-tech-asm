@@ -18,7 +18,7 @@ export default function Login() {
     setLoading(true);
     setAuthError('');
     try {
-      const user = await login(data.email, data.password);
+      const user = await login(data.identifier.trim(), data.password);
       toast.success(`Welcome, ${user.full_name}!`);
       navigate('/dashboard');
     } catch (err) {
@@ -48,17 +48,21 @@ export default function Login() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
             <div>
-              <label className="label">Email or Mobile Number</label>
+              <label className="label">Emp ID or Phone Number</label>
               <input
                 type="text"
-                {...register('email', { required: 'Email or mobile number is required' })}
-                className={`input ${errors.email ? 'input-error' : ''}`}
-                placeholder="Enter email or mobile number"
+                inputMode="text"
+                {...register('identifier', {
+                  validate: (v) => String(v || '').trim().length > 0 || 'Emp ID or phone number is required',
+                  onChange: () => authError && setAuthError(''),
+                })}
+                className={`input ${errors.identifier ? 'input-error' : ''}`}
+                placeholder="Enter Emp ID or phone number"
                 autoComplete="username"
               />
-              {errors.email && <p className="form-error">{errors.email.message}</p>}
+              {errors.identifier && <p className="form-error">{errors.identifier.message}</p>}
             </div>
 
             <div>
@@ -66,7 +70,10 @@ export default function Login() {
               <div className="relative">
                 <input
                   type={showPw ? 'text' : 'password'}
-                  {...register('password', { required: 'Password is required' })}
+                  {...register('password', {
+                    required: 'Password is required',
+                    onChange: () => authError && setAuthError(''),
+                  })}
                   className={`input pr-10 ${errors.password ? 'input-error' : ''}`}
                   placeholder="••••••••"
                   autoComplete="current-password"
