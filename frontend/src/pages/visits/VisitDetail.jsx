@@ -260,6 +260,12 @@ export default function VisitDetail() {
                 </span>
               </div>
               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Estimated Survival %</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.estimated_survival_pct !== '' && sd.estimated_survival_pct !== null && sd.estimated_survival_pct !== undefined ? `${sd.estimated_survival_pct}%` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span className="text-gray-500 block text-[11px]">Biomass</span>
                 <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
                   {sd.biomass !== '' && sd.biomass !== null && sd.biomass !== undefined ? `${sd.biomass} kg` : '—'}

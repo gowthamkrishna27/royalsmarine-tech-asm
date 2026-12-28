@@ -122,6 +122,7 @@ export default function VisitForm() {
     doc: '',
     cumulative_feed_consumption: '',
     cumulative_feed_chart: '',
+    estimated_survival_pct: '',
     biomass: '',
     estimated_fcr: '',
     remarks: '',
@@ -320,7 +321,7 @@ export default function VisitForm() {
     return rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
   }, [selectedTank]);
 
-  // Auto-calculate Sampling Biomass = (ABW * Total Seed) / 1000 and FCR = Feed Consumption / Biomass
+  // Auto-calculate Sampling Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
   useEffect(() => {
     if (!showSampling) return;
     const abwVal = parseFloat(samplingDetails.present_abw);
@@ -334,15 +335,27 @@ export default function VisitForm() {
       ? (feedVal / biomassVal).toFixed(2)
       : '';
 
+    const chartFeedVal = parseFloat(samplingDetails.cumulative_feed_chart);
+    const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && !Number.isNaN(chartFeedVal) && chartFeedVal > 0)
+      ? String(Math.round((feedVal / chartFeedVal) * 100))
+      : '';
+
     setSamplingDetails(prev => {
-      if (prev.biomass === nextBiomass && prev.estimated_fcr === nextFcr) return prev;
+      if (
+        prev.biomass === nextBiomass &&
+        prev.estimated_fcr === nextFcr &&
+        prev.estimated_survival_pct === nextSurvivalPct
+      ) {
+        return prev;
+      }
       return {
         ...prev,
         biomass: nextBiomass,
         estimated_fcr: nextFcr,
+        estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.cumulative_feed_chart, totalSeedCount]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -1698,6 +1711,17 @@ export default function VisitForm() {
                     tabIndex={-1}
                     value={samplingDetails.cumulative_feed_chart ?? ''}
                     placeholder="Auto from ABW chart (3.0–34.0 g)"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Estimated Survival % (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.estimated_survival_pct !== '' && samplingDetails.estimated_survival_pct !== null && samplingDetails.estimated_survival_pct !== undefined ? `${samplingDetails.estimated_survival_pct}%` : ''}
+                    placeholder="Auto ((Feed / Chart Feed) × 100)"
                     className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>
