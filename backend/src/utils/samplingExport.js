@@ -53,14 +53,30 @@ const toNumOrNull = (val) => {
   return Number.isFinite(n) ? n : null;
 };
 
-const toExcelDate = (val) => {
+const toDateStr = (val) => {
   if (!val) return null;
-  const s = String(val).slice(0, 10);
-  const parts = s.split('-');
-  if (parts.length !== 3) return null;
-  const y = Number(parts[0]);
-  const m = Number(parts[1]);
-  const d = Number(parts[2]);
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return null;
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(val).trim();
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const toExcelDate = (val) => {
+  const s = toDateStr(val);
+  if (!s) return null;
+  const [y, m, d] = s.split('-').map(Number);
   if (!y || !m || !d) return null;
   return new Date(Date.UTC(y, m - 1, d));
 };
@@ -71,7 +87,8 @@ const diffDaysUtc = (later, earlier) => {
 };
 
 const getPondKey = (row) => {
-  if (row.tank_id) return `id:${row.tank_id}`;
+  const pondId = row.pond_id || row.tank_id;
+  if (pondId) return `id:${pondId}`;
   const tankNum = String(row.tank_number || row.pond_name || '').trim().toLowerCase();
   return `client:${row.client_id}:tank:${tankNum}`;
 };
@@ -111,7 +128,7 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
             c.company_name, c.contact_person, c.mobile as farmer_mobile, c.district, c.village,
             sp.full_name as salesperson_name,
             COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
-            p.pond_name, p.area_acres, p.area as pond_area, p.water_source, p.water_type,
+            p.id as pond_id, p.pond_name, p.area_acres, p.area as pond_area, p.water_source, p.water_type,
             p.salinity as pond_salinity, p.seed_date, p.stocking_quantity_lakhs, p.feed_type, p.dealer_name,
             p.doc as pond_doc, p.abw as pond_abw, p.fcr as pond_fcr
      FROM visits v
@@ -140,7 +157,7 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     const [histRows] = await sequelize.query(
       `SELECT v.id, v.client_id, v.tank_id, v.tank_number, v.visit_date,
               v.feeding_details, ${samplingSelect}
-              p.pond_name
+              p.id as pond_id, p.pond_name
        FROM visits v
        LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
        WHERE v.deleted_at IS NULL
@@ -158,7 +175,7 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
       if (!historyByPond.has(key)) historyByPond.set(key, []);
       historyByPond.get(key).push({
         id: h.id,
-        visit_date: h.visit_date ? String(h.visit_date).slice(0, 10) : null,
+        visit_date: toDateStr(h.visit_date),
         abw,
       });
     }
@@ -195,7 +212,7 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     const sd = safeParseJson(sv.sampling_details);
 
     const pondKey = getPondKey(sv);
-    const curDateStr = sv.visit_date ? String(sv.visit_date).slice(0, 10) : null;
+    const curDateStr = toDateStr(sv.visit_date);
 
     // Find immediately preceding sampling entry from full pond history
     let prevEntry = null;
@@ -233,7 +250,6 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
       sd?.cumulative_feed_consumption ?? sd?.feed_consumption ?? fd?.cumulative_feed ?? fd?.total_feed ?? fd?.daily_feed_quantity
     );
     const cumFeedChart = toNumOrNull(sd?.cumulative_feed_chart ?? sd?.cumulative_feed_as_per_chart);
-    const enteredFcr = toNumOrNull(sd?.estimated_fcr ?? sd?.fcr ?? sv.pond_fcr);
     const remarks = (sd?.remarks && String(sd.remarks).trim()) || sv.visit_remarks || '';
 
     const excelRowIdx = srNo + 1;
@@ -266,9 +282,9 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     const biomassKgVal = (survivalNosVal > 0 && presentAbw && presentAbw > 0)
       ? Number(((survivalNosVal * presentAbw) / 1000).toFixed(2))
       : 0;
-    const fcrVal = enteredFcr !== null
-      ? enteredFcr
-      : (cumFeedConsumption && biomassKgVal > 0 ? Number((cumFeedConsumption / biomassKgVal).toFixed(2)) : 0);
+    const fcrVal = (cumFeedConsumption !== null && biomassKgVal > 0)
+      ? Number((cumFeedConsumption / biomassKgVal).toFixed(2))
+      : 0;
 
     const row = ws.addRow([
       srNo,
@@ -303,9 +319,7 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
       { formula: `IFERROR(((X${excelRowIdx}/Y${excelRowIdx})*100),0)`, result: survivalPctVal },
       { formula: `IFERROR((L${excelRowIdx}*Z${excelRowIdx}%),0)`, result: survivalNosVal },
       { formula: `IFERROR((AA${excelRowIdx}*S${excelRowIdx}/1000),0)`, result: biomassKgVal },
-      enteredFcr !== null
-        ? enteredFcr
-        : { formula: `IFERROR((X${excelRowIdx}/AB${excelRowIdx}),0)`, result: fcrVal },
+      { formula: `IFERROR((X${excelRowIdx}/AB${excelRowIdx}),0)`, result: fcrVal },
       remarks,
     ]);
 
