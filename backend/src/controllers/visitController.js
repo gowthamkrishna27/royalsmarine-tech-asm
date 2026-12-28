@@ -77,6 +77,61 @@ const computeDocFromTank = async ({ tankId, clientId, tankNumber, visitDate, tra
   return null;
 };
 
+const computePreviousSamplingDate = async ({ tankId, clientId, tankNumber, visitDate, excludeVisitId, hasSampling, transaction }) => {
+  const vDateStr = visitDate ? String(visitDate).slice(0, 10) : null;
+  let prevVisitDate = null;
+
+  if (clientId && (tankId || tankNumber)) {
+    const tankCond = tankId ? 'tank_id = ?' : 'tank_number = ?';
+    const tankVal = tankId || tankNumber;
+    const samplingFilter = hasSampling
+      ? "(meeting_type = 'sampling_data' OR (sampling_details IS NOT NULL AND sampling_details != '' AND sampling_details != 'null' AND sampling_details != '{}'))"
+      : "meeting_type = 'sampling_data'";
+    const conds = [
+      'deleted_at IS NULL',
+      'client_id = ?',
+      tankCond,
+      samplingFilter,
+    ];
+    const params = [clientId, tankVal];
+    if (excludeVisitId) {
+      conds.push('id != ?');
+      params.push(excludeVisitId);
+    }
+    if (vDateStr) {
+      conds.push('visit_date <= ?');
+      params.push(vDateStr);
+    }
+    const [prevRows] = await sequelize.query(
+      `SELECT visit_date FROM visits WHERE ${conds.join(' AND ')} ORDER BY visit_date DESC, id DESC LIMIT 1`,
+      { replacements: params, transaction }
+    );
+    if (prevRows?.[0]?.visit_date) {
+      prevVisitDate = String(prevRows[0].visit_date).slice(0, 10);
+    }
+  }
+
+  if (prevVisitDate) return prevVisitDate;
+
+  // First sampling for this tank: default previous sampling date to the tank's seed stocking date
+  let pondRows = [];
+  if (tankId) {
+    [pondRows] = await sequelize.query(
+      `SELECT seed_date FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      { replacements: [tankId], transaction }
+    );
+  } else if (clientId && tankNumber) {
+    [pondRows] = await sequelize.query(
+      `SELECT seed_date FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL LIMIT 1`,
+      { replacements: [clientId, clientId, tankNumber, tankNumber], transaction }
+    );
+  }
+  if (pondRows?.[0]?.seed_date) {
+    return String(pondRows[0].seed_date).slice(0, 10);
+  }
+  return null;
+};
+
 const getVisitCols = async () => {
   const [cols] = await sequelize.query(
     `SELECT COLUMN_NAME FROM information_schema.columns WHERE TABLE_NAME = 'visits' AND TABLE_SCHEMA = DATABASE()`
@@ -350,7 +405,19 @@ const createVisit = async (req, res) => {
         visitDate: visit_date,
         transaction: t,
       });
-      normalizedSampling = { ...normalizedSampling, doc: autoDoc !== null ? autoDoc : '' };
+      const autoPrevSamplingDate = await computePreviousSamplingDate({
+        tankId: tank_id,
+        clientId: client_id,
+        tankNumber: tank_number,
+        visitDate: visit_date,
+        hasSampling,
+        transaction: t,
+      });
+      normalizedSampling = {
+        ...normalizedSampling,
+        doc: autoDoc !== null ? autoDoc : '',
+        previous_sampling_date: autoPrevSamplingDate || '',
+      };
     }
     const jsonSampling = normalizedSampling ? JSON.stringify(normalizedSampling) : null;
     const effectiveRemarks = remarks || (normalizedSampling?.remarks ? String(normalizedSampling.remarks) : null);
@@ -675,7 +742,19 @@ const updateVisit = async (req, res) => {
         tankNumber: tank_number || visit.tank_number,
         visitDate: visit_date || visit.visit_date,
       });
-      normalizedSampling = { ...normalizedSampling, doc: autoDoc !== null ? autoDoc : '' };
+      const autoPrevSamplingDate = await computePreviousSamplingDate({
+        tankId: tank_id || visit.tank_id,
+        clientId: visit.client_id,
+        tankNumber: tank_number || visit.tank_number,
+        visitDate: visit_date || visit.visit_date,
+        excludeVisitId: req.params.id,
+        hasSampling,
+      });
+      normalizedSampling = {
+        ...normalizedSampling,
+        doc: autoDoc !== null ? autoDoc : '',
+        previous_sampling_date: autoPrevSamplingDate || '',
+      };
     }
     const jsonSampling = normalizedSampling !== undefined ? (normalizedSampling ? JSON.stringify(normalizedSampling) : null) : undefined;
     const effectiveRemarks = remarks || (normalizedSampling?.remarks ? String(normalizedSampling.remarks) : null);

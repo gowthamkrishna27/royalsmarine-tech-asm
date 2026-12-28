@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import Spinner from '../../components/common/Spinner';
 import { MapPinIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { getCumulativeFeedFromChart } from '../../constants/abwFeedChart';
 
 const WATER_COLOUR_OPTIONS = [
   'Light Green',
@@ -121,6 +122,7 @@ export default function VisitForm() {
     doc: '',
     cumulative_feed_consumption: '',
     cumulative_feed_chart: '',
+    biomass: '',
     estimated_fcr: '',
     remarks: '',
   });
@@ -303,6 +305,44 @@ export default function VisitForm() {
 
   const watchedTankNumber = watch('tank_number');
   const watchedTankId = watch('tank_id');
+
+  const selectedTank = useMemo(
+    () => findTankInPonds(selectedClient?.ponds, watchedTankNumber || paramTank, watchedTankId),
+    [selectedClient, watchedTankNumber, watchedTankId, paramTank]
+  );
+
+  const totalSeedCount = useMemo(() => {
+    if (!selectedTank || selectedTank.stocking_quantity_lakhs === null || selectedTank.stocking_quantity_lakhs === undefined || String(selectedTank.stocking_quantity_lakhs).trim() === '') {
+      return null;
+    }
+    const rawQty = parseFloat(selectedTank.stocking_quantity_lakhs);
+    if (!Number.isFinite(rawQty) || rawQty <= 0) return null;
+    return rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
+  }, [selectedTank]);
+
+  // Auto-calculate Sampling Biomass = (ABW * Total Seed) / 1000 and FCR = Feed Consumption / Biomass
+  useEffect(() => {
+    if (!showSampling) return;
+    const abwVal = parseFloat(samplingDetails.present_abw);
+    const biomassVal = (!Number.isNaN(abwVal) && abwVal > 0 && totalSeedCount)
+      ? (abwVal * totalSeedCount) / 1000
+      : null;
+    const nextBiomass = biomassVal !== null ? biomassVal.toFixed(2) : '';
+
+    const feedVal = parseFloat(samplingDetails.cumulative_feed_consumption);
+    const nextFcr = (!Number.isNaN(feedVal) && feedVal >= 0 && biomassVal !== null && biomassVal > 0)
+      ? (feedVal / biomassVal).toFixed(2)
+      : '';
+
+    setSamplingDetails(prev => {
+      if (prev.biomass === nextBiomass && prev.estimated_fcr === nextFcr) return prev;
+      return {
+        ...prev,
+        biomass: nextBiomass,
+        estimated_fcr: nextFcr,
+      };
+    });
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -1596,25 +1636,36 @@ export default function VisitForm() {
               </div>
               <div className="card-body p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="label text-[11px] mb-1">Present ABW (g)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={samplingDetails.present_abw ?? ''}
-                    onChange={e => setSamplingDetails(p => ({ ...p, present_abw: e.target.value }))}
-                    placeholder="e.g. 12.5"
-                    className="input text-xs py-1"
-                  />
-                </div>
-                <div>
                   <label className="label text-[11px] mb-1">Count</label>
                   <input
                     type="number"
                     step="any"
                     value={samplingDetails.count ?? ''}
-                    onChange={e => setSamplingDetails(p => ({ ...p, count: e.target.value }))}
+                    onChange={e => {
+                      const rawCount = e.target.value;
+                      const countVal = parseFloat(rawCount);
+                      const nextAbw = !Number.isNaN(countVal) && countVal > 0 ? (1000 / countVal).toFixed(2) : '';
+                      const nextChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
+                      setSamplingDetails(p => ({
+                        ...p,
+                        count: rawCount,
+                        present_abw: nextAbw,
+                        cumulative_feed_chart: nextChartFeed,
+                      }));
+                    }}
                     placeholder="e.g. 80"
                     className="input text-xs py-1"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Present ABW (g) (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.present_abw ?? ''}
+                    placeholder="Auto (1000/count)"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>
                 <div>
@@ -1642,23 +1693,34 @@ export default function VisitForm() {
                 <div>
                   <label className="label text-[11px] mb-1">Cumulative Feed (as per chart)</label>
                   <input
-                    type="number"
-                    step="0.1"
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
                     value={samplingDetails.cumulative_feed_chart ?? ''}
-                    onChange={e => setSamplingDetails(p => ({ ...p, cumulative_feed_chart: e.target.value }))}
-                    placeholder="Cumulative feed as per chart"
-                    className="input text-xs py-1"
+                    placeholder="Auto from ABW chart (3.0–34.0 g)"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Estimated FCR</label>
+                  <label className="label text-[11px] mb-1">Biomass (kg) (Auto)</label>
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.biomass ?? ''}
+                    placeholder={totalSeedCount ? 'Auto ((ABW × Seed) / 1000)' : (watchedTankNumber ? 'No seed qty set for tank' : 'Select farmer & tank')}
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Estimated FCR (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
                     value={samplingDetails.estimated_fcr ?? ''}
-                    onChange={e => setSamplingDetails(p => ({ ...p, estimated_fcr: e.target.value }))}
-                    placeholder="e.g. 1.25"
-                    className="input text-xs py-1"
+                    placeholder="Auto (Feed / Biomass)"
+                    className="input text-xs py-1 bg-emerald-50/60 text-emerald-800 font-semibold cursor-not-allowed font-mono select-none"
                   />
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">

@@ -228,7 +228,7 @@ export default function VisitDetail() {
             )}
           </div>
           <div className="p-4 sm:p-5 space-y-3 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
                 <span className="text-gray-500 block text-[11px]">Present ABW (g)</span>
                 <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
@@ -257,6 +257,12 @@ export default function VisitDetail() {
                 <span className="text-gray-500 block text-[11px]">Cumulative Feed (Chart)</span>
                 <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
                   {sd.cumulative_feed_chart !== '' && sd.cumulative_feed_chart !== null && sd.cumulative_feed_chart !== undefined ? `${sd.cumulative_feed_chart} kg` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Biomass</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.biomass !== '' && sd.biomass !== null && sd.biomass !== undefined ? `${sd.biomass} kg` : '—'}
                 </span>
               </div>
               <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200">
