@@ -113,6 +113,17 @@ export default function VisitForm() {
   // 7. Disease Details state
   const [diseaseDetails, setDiseaseDetails] = useState({ diseases: [] });
 
+  // 8. Sampling Data state
+  const [samplingDetails, setSamplingDetails] = useState({
+    present_abw: '',
+    count: '',
+    doc: '',
+    cumulative_feed_consumption: '',
+    cumulative_feed_chart: '',
+    estimated_fcr: '',
+    remarks: '',
+  });
+
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({
     defaultValues: {
       visit_date: new Date().toISOString().split('T')[0],
@@ -133,6 +144,7 @@ export default function VisitForm() {
   const showFinalHarvest = meetingType === 'final_harvest' || meetingType === 'harvest_details' || meetingType === 'all';
   const showHarvest = showPartialHarvest || showFinalHarvest;
   const showDisease = meetingType === 'disease' || meetingType === 'all';
+  const showSampling = meetingType === 'sampling_data';
 
   // Load clients
   const { data: clients } = useQuery({
@@ -157,7 +169,7 @@ export default function VisitForm() {
   useEffect(() => {
     if (existingVisit) {
       Object.entries(existingVisit).forEach(([k, v]) => {
-        if (v !== null && k !== 'water_quality' && k !== 'feeding_details' && k !== 'medication_details' && k !== 'harvest_details') {
+        if (v !== null && k !== 'water_quality' && k !== 'feeding_details' && k !== 'medication_details' && k !== 'harvest_details' && k !== 'sampling_details') {
           setValue(k, v);
         }
       });
@@ -187,6 +199,9 @@ export default function VisitForm() {
             fcr: fh.fcr ?? der.fcr ?? existingVisit.feeding_details?.fcr ?? '',
           }));
         }
+      }
+      if (existingVisit.sampling_details) {
+        setSamplingDetails(prev => ({ ...prev, ...existingVisit.sampling_details }));
       }
       if (existingVisit.disease_details) {
         const dd = existingVisit.disease_details;
@@ -267,6 +282,30 @@ export default function VisitForm() {
     });
   };
 
+  const calcDocForDate = (tank, targetDate) => {
+    if (!tank) return '';
+    const vDateStr = targetDate ? String(targetDate).slice(0, 10) : '';
+    const vDate = vDateStr ? new Date(`${vDateStr}T00:00:00Z`) : null;
+    if (tank.seed_date && vDate && !Number.isNaN(vDate.getTime())) {
+      const sDate = new Date(`${String(tank.seed_date).slice(0, 10)}T00:00:00Z`);
+      if (!Number.isNaN(sDate.getTime())) {
+        return Math.max(0, Math.floor((vDate.getTime() - sDate.getTime()) / (1000 * 60 * 60 * 24)));
+      }
+    }
+    if (tank.doc !== null && tank.doc !== undefined && tank.doc !== '' && tank.doc_date && vDate && !Number.isNaN(vDate.getTime())) {
+      const dDate = new Date(`${String(tank.doc_date).slice(0, 10)}T00:00:00Z`);
+      const baseDoc = parseInt(tank.doc, 10);
+      if (!Number.isNaN(dDate.getTime()) && Number.isFinite(baseDoc)) {
+        return Math.max(0, baseDoc + Math.floor((vDate.getTime() - dDate.getTime()) / (1000 * 60 * 60 * 24)));
+      }
+    }
+    if (tank.doc !== null && tank.doc !== undefined && tank.doc !== '') {
+      const baseDoc = parseInt(tank.doc, 10);
+      if (Number.isFinite(baseDoc)) return Math.max(0, baseDoc);
+    }
+    return '';
+  };
+
   const watchedTankNumber = watch('tank_number');
   const watchedTankId = watch('tank_id');
 
@@ -285,12 +324,13 @@ export default function VisitForm() {
         setValue('tank_number', foundTank.tank_number || foundTank.pond_name);
       }
 
-      if (foundTank.seed_date && visitDate) {
-        const seedDate = new Date(foundTank.seed_date);
-        const vDate = new Date(visitDate);
-        const diffDays = Math.max(0, Math.floor((vDate - seedDate) / (1000 * 60 * 60 * 24)));
-        setWaterQuality(prev => prev.doc === '' || prev.doc === undefined ? { ...prev, doc: diffDays } : prev);
-        setFeedingDetails(prev => prev.doc === '' || prev.doc === undefined ? { ...prev, doc: diffDays } : prev);
+      const autoDoc = calcDocForDate(foundTank, visitDate);
+      if (autoDoc !== '') {
+        setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
+        setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+      } else {
+        setSamplingDetails(prev => ({ ...prev, doc: '' }));
       }
 
       if (foundTank.stocking_quantity_lakhs) {
@@ -330,12 +370,15 @@ export default function VisitForm() {
     if (foundTank) {
       setValue('tank_id', foundTank.id, { shouldDirty: true });
 
-      if (foundTank.seed_date && visitDate) {
-        const seedDate = new Date(foundTank.seed_date);
-        const vDate = new Date(visitDate);
-        const diffDays = Math.max(0, Math.floor((vDate - seedDate) / (1000 * 60 * 60 * 24)));
-        setWaterQuality(prev => ({ ...prev, doc: diffDays }));
-        setFeedingDetails(prev => ({ ...prev, doc: diffDays }));
+      const autoDoc = calcDocForDate(foundTank, visitDate);
+      if (autoDoc !== '') {
+        setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
+        setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+      } else {
+        setWaterQuality(prev => ({ ...prev, doc: '' }));
+        setFeedingDetails(prev => ({ ...prev, doc: '' }));
+        setSamplingDetails(prev => ({ ...prev, doc: '' }));
       }
 
       if (foundTank.stocking_quantity_lakhs) {
@@ -749,6 +792,8 @@ export default function VisitForm() {
       } : null),
       medication_details: showMedication ? medications : null,
       disease_details: showDisease ? diseaseDetails : null,
+      sampling_details: showSampling ? samplingDetails : null,
+      remarks: showSampling ? (samplingDetails.remarks || null) : data.remarks,
       harvest_details: showHarvest ? {
         partial_harvests: (meetingType !== 'final_harvest' && activePartialHarvests.length > 0)
           ? activePartialHarvests.map((ph, idx) => ({
@@ -867,6 +912,7 @@ export default function VisitForm() {
                   <option value="partial_harvest">Partial Harvest</option>
                   <option value="final_harvest">Final Harvest</option>
                   <option value="harvest_details">Harvest Details</option>
+                  <option value="sampling_data">Sampling Data</option>
                   <option value="all">All Details (Full Inspection)</option>
                 </select>
               </div>
@@ -905,12 +951,12 @@ export default function VisitForm() {
               <div>
                 <label className="label text-[11px] mb-1">DOC</label>
                 <input
-                  type="number"
-                  value={waterQuality.doc ?? ''}
-                  onChange={e => setWaterQuality(p => ({ ...p, doc: e.target.value }))}
-                  placeholder="DOC"
-                  readOnly={isDocAutoOnly && !isEdit}
-                  className={`input text-xs py-1 ${(isDocAutoOnly && !isEdit) ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : ''}`}
+                  type="text"
+                  readOnly
+                  tabIndex={-1}
+                  value={waterQuality.doc !== '' && waterQuality.doc !== null && waterQuality.doc !== undefined ? String(waterQuality.doc) : ''}
+                  placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
+                  className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                 />
               </div>
               <div>
@@ -1054,12 +1100,12 @@ export default function VisitForm() {
               <div>
                 <label className="label text-[11px] mb-1">DOC</label>
                 <input
-                  type="number"
-                  value={feedingDetails.doc ?? ''}
-                  onChange={e => setFeedingDetails(p => ({ ...p, doc: e.target.value }))}
-                  placeholder="DOC"
-                  readOnly={isDocAutoOnly && !isEdit}
-                  className={`input text-xs py-1 ${(isDocAutoOnly && !isEdit) ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : ''}`}
+                  type="text"
+                  readOnly
+                  tabIndex={-1}
+                  value={feedingDetails.doc !== '' && feedingDetails.doc !== null && feedingDetails.doc !== undefined ? String(feedingDetails.doc) : ''}
+                  placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
+                  className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                 />
               </div>
               <div>
@@ -1364,12 +1410,12 @@ export default function VisitForm() {
                       <div>
                         <label className="text-[10px] text-gray-500 font-medium block mb-0.5">DOC</label>
                         <input
-                          type="number"
-                          value={ph.doc ?? ''}
-                          onChange={e => updatePartialHarvest(idx, 'doc', e.target.value)}
-                          placeholder="DOC"
-                          readOnly={isDocAutoOnly && !isEdit}
-                          className={`input text-xs py-1 w-full ${(isDocAutoOnly && !isEdit) ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : ''}`}
+                          type="text"
+                          readOnly
+                          tabIndex={-1}
+                          value={ph.doc !== '' && ph.doc !== null && ph.doc !== undefined ? String(ph.doc) : ''}
+                          placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
+                          className="input text-xs py-1 w-full bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                         />
                       </div>
                       <div>
@@ -1452,12 +1498,12 @@ export default function VisitForm() {
                   <div>
                     <label className="text-[10px] text-gray-500 font-medium block mb-0.5">DOC</label>
                     <input
-                      type="number"
-                      value={finalHarvest.doc ?? ''}
-                      onChange={e => updateFinalHarvest('doc', e.target.value)}
-                      placeholder="DOC"
-                      readOnly={isDocAutoOnly && !isEdit}
-                      className={`input text-xs py-1 w-full ${(isDocAutoOnly && !isEdit) ? 'bg-gray-50 text-gray-600 cursor-not-allowed' : ''}`}
+                      type="text"
+                      readOnly
+                      tabIndex={-1}
+                      value={finalHarvest.doc !== '' && finalHarvest.doc !== null && finalHarvest.doc !== undefined ? String(finalHarvest.doc) : ''}
+                      placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
+                      className="input text-xs py-1 w-full bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                     />
                   </div>
                   <div>
@@ -1543,7 +1589,95 @@ export default function VisitForm() {
           </div>
         )}
 
+        {/* Sampling Data (Only displays when Sampling Data is selected) */}
+        {showSampling && (
+          <div className="card">
+            <div className="card-header py-2.5 px-4">
+              <h3 className="font-semibold text-gray-900 text-sm">Sampling Data</h3>
+            </div>
+            <div className="card-body p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="label text-[11px] mb-1">Present ABW (g)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={samplingDetails.present_abw ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, present_abw: e.target.value }))}
+                  placeholder="e.g. 12.5"
+                  className="input text-xs py-1"
+                />
+              </div>
+              <div>
+                <label className="label text-[11px] mb-1">Count</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={samplingDetails.count ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, count: e.target.value }))}
+                  placeholder="e.g. 80"
+                  className="input text-xs py-1"
+                />
+              </div>
+              <div>
+                <label className="label text-[11px] mb-1">DOC (Auto)</label>
+                <input
+                  type="text"
+                  readOnly
+                  tabIndex={-1}
+                  value={samplingDetails.doc !== '' && samplingDetails.doc !== null && samplingDetails.doc !== undefined ? String(samplingDetails.doc) : ''}
+                  placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
+                  className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                />
+              </div>
+              <div>
+                <label className="label text-[11px] mb-1">Feed Consumption (kg)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={samplingDetails.cumulative_feed_consumption ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, cumulative_feed_consumption: e.target.value }))}
+                  placeholder="Cumulative feed consumption"
+                  className="input text-xs py-1"
+                />
+              </div>
+              <div>
+                <label className="label text-[11px] mb-1">Cumulative Feed (as per chart)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={samplingDetails.cumulative_feed_chart ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, cumulative_feed_chart: e.target.value }))}
+                  placeholder="Cumulative feed as per chart"
+                  className="input text-xs py-1"
+                />
+              </div>
+              <div>
+                <label className="label text-[11px] mb-1">Estimated FCR</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={samplingDetails.estimated_fcr ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, estimated_fcr: e.target.value }))}
+                  placeholder="e.g. 1.25"
+                  className="input text-xs py-1"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="label text-[11px] mb-1">Remarks</label>
+                <textarea
+                  rows={2}
+                  value={samplingDetails.remarks ?? ''}
+                  onChange={e => setSamplingDetails(p => ({ ...p, remarks: e.target.value }))}
+                  placeholder="Enter remarks..."
+                  className="input text-xs"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Meeting Notes */}
+        {!showSampling && (
         <div className="card">
           <div className="card-header py-2.5 px-4"><h3 className="font-semibold text-gray-900 text-sm">Notes</h3></div>
           <div className="card-body p-4 space-y-3">
@@ -1555,6 +1689,7 @@ export default function VisitForm() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Action Buttons */}
         <div className="flex gap-2 justify-end pb-8">

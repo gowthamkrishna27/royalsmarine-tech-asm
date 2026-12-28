@@ -1,6 +1,7 @@
 const ExcelJS = require('exceljs');
 const sequelize = require('../config/database');
 const { sendSuccess, sendError } = require('../utils/response');
+const { buildSamplingDataWorksheet } = require('../utils/samplingExport');
 
 const salespersonVisitReport = async (req, res) => {
   const { from_date, to_date, salesperson_id, region, asm_id, technician_id, farmer_id } = req.query;
@@ -192,6 +193,15 @@ const exportReport = async (req, res) => {
     } else if (req.user.role === 'sales_manager') {
       baseWhere += ' AND (v.salesperson_id = ? OR sp.manager_id = ? OR c.assigned_manager_id = ? OR v.salesperson_id IN (SELECT id FROM users WHERE manager_id = ?))';
       replacements.push(req.user.id, req.user.id, req.user.id, req.user.id);
+    }
+
+    if (type === 'sampling_data') {
+      const wb = new ExcelJS.Workbook();
+      await buildSamplingDataWorksheet(wb, baseWhere, replacements, { onlySamplingVisits: true });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename=sampling-data-report.xlsx');
+      await wb.xlsx.write(res);
+      return res.end();
     }
 
     if (type === 'farmer_report') {
@@ -657,126 +667,16 @@ const exportReport = async (req, res) => {
       }
 
       // Sheet 2: Sampling & Growth Data Sheet
-      const wsSampling = wb.addWorksheet('Sampling Data');
-      const samplingHeaders = [
-        'Sr. No',
-        'ASM/RM',
-        'Farmer Name ',
-        'Mobile No',
-        'District',
-        'Village',
-        'Brand Name',
-        'water Source',
-        'Salinity',
-        'Pond. No',
-        'Pond Area (Acres)',
-        'No. of Seed Stocked (Laksh)',
-        'Stocking density (Pcs/sqm)',
-        'Date of Stocking ',
-        'Previous Sampling Date',
-        'Present Sampling Date',
-        'Duration between samplings (days)',
-        'Previous ABW (g)',
-        'Present ABW (g)',
-        'Growth Increment (g)',
-        'ADG for the Daily (g)',
-        'Count',
-        'DOC',
-        'Cumulative Feed Consumption',
-        'Cumulative Feed as per chart',
-        'Estimated Survival %',
-        'Estimated Survival Nos',
-        'Estimated Biomass (Kg)',
-        'Estimated FCR',
-        'Remarks'
-      ];
-      const sRow = wsSampling.addRow(samplingHeaders);
-      sRow.font = { bold: true };
+      await buildSamplingDataWorksheet(wb, baseWhere, replacements, { onlySamplingVisits: false });
 
-      // Query visits with test details / sampling
-      const [sampleVisits] = await sequelize.query(
-        `SELECT v.id, v.visit_date, v.tank_number, v.water_quality, v.feeding_details, v.remarks as visit_remarks,
-                c.company_name, c.mobile as farmer_mobile, c.district, c.village,
-                sp.full_name as salesperson_name,
-                COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
-                p.pond_name, p.area_acres, p.area as pond_area, p.water_source, p.water_type,
-                p.location as pond_location,
-                p.salinity as pond_salinity, p.seed_date, p.stocking_quantity_lakhs, p.feed_type, p.dealer_name,
-                p.doc, p.abw, p.fcr
-         FROM visits v
-         JOIN clients c ON v.client_id = c.id
-         JOIN users sp ON v.salesperson_id = sp.id
-         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
-         LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
-         LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
-         LEFT JOIN users sm ON sm.id = sp.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
-         WHERE ${baseWhere}
-         ORDER BY v.visit_date DESC, v.id DESC LIMIT 200`,
-        { replacements }
-      );
-
-      let sNo = 1;
-      for (const sv of sampleVisits) {
-        let wq = sv.water_quality;
-        let fd = sv.feeding_details;
-        if (typeof wq === 'string') { try { wq = JSON.parse(wq); } catch (e) { } }
-        if (typeof fd === 'string') { try { fd = JSON.parse(fd); } catch (e) { } }
-
-        const areaAcres = parseFloat(sv.area_acres || sv.pond_area || 0) || 0;
-        let seedStocked = 0;
-        if (sv.stocking_quantity_lakhs) {
-          const rawQty = parseFloat(sv.stocking_quantity_lakhs);
-          seedStocked = rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
-        }
-        let density = '';
-        if (seedStocked > 0 && areaAcres > 0) {
-          density = Math.round(seedStocked / (areaAcres * 4046.86));
-        }
-
-        wsSampling.addRow([
-          sNo++,
-          sv.manager_name || sv.salesperson_name || '',
-          sv.company_name || '',
-          sv.farmer_mobile || '',
-          sv.district || '',
-          sv.village || '',
-          sv.feed_type || sv.dealer_name || 'Premium',
-          sv.water_source || sv.water_type || '',
-          wq?.salinity || sv.pond_salinity || '',
-          sv.tank_number || sv.pond_name || '',
-          areaAcres || '',
-          seedStocked || '',
-          density || '',
-          sv.seed_date ? String(sv.seed_date).slice(0, 10) : '',
-          '',
-          sv.visit_date || '',
-          '',
-          '',
-          sv.abw || '',
-          '',
-          '',
-          '',
-          sv.doc || '',
-          fd?.total_feed || fd?.daily_feed || '',
-          '',
-          '',
-          '',
-          '',
-          sv.fcr || '',
-          sv.visit_remarks || ''
-        ]);
-      }
-
-      // Auto-fit column widths on both worksheets
-      [wsHarvest, wsSampling].forEach(sheet => {
-        sheet.columns.forEach(column => {
-          let maxLength = 0;
-          column.eachCell({ includeEmpty: true }, cell => {
-            const val = cell.value ? String(cell.value) : '';
-            maxLength = Math.max(maxLength, val.length);
-          });
-          column.width = Math.max(maxLength + 2, 11);
+      // Auto-fit column widths on harvest worksheet
+      wsHarvest.columns.forEach(column => {
+        let maxLength = 0;
+        column.eachCell({ includeEmpty: true }, cell => {
+          const val = cell.value ? String(cell.value) : '';
+          maxLength = Math.max(maxLength, val.length);
         });
+        column.width = Math.max(maxLength + 2, 11);
       });
 
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

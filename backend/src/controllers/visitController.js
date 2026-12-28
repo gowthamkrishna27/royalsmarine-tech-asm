@@ -4,6 +4,7 @@ const sequelize = require('../config/database');
 const { sendSuccess, sendError, sendPaginated } = require('../utils/response');
 const { getPagination, buildMeta } = require('../utils/pagination');
 const { log } = require('../utils/audit');
+const { buildSamplingDataWorksheet } = require('../utils/samplingExport');
 
 const VISIT_EDIT_WINDOW_SECONDS = 5 * 60; // Visits can only be updated within 5 minutes of submission
 
@@ -36,6 +37,44 @@ const markTankInactiveOnFinalHarvest = async ({ meetingType, harvestDetails, tan
       { replacements: [clientId, tankNumber, tankNumber], transaction }
     );
   }
+};
+
+const computeDocFromTank = async ({ tankId, clientId, tankNumber, visitDate, transaction }) => {
+  if (!visitDate) return null;
+  let pondRows = [];
+  if (tankId) {
+    [pondRows] = await sequelize.query(
+      `SELECT seed_date, doc, doc_date FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      { replacements: [tankId], transaction }
+    );
+  } else if (clientId && tankNumber) {
+    [pondRows] = await sequelize.query(
+      `SELECT seed_date, doc, doc_date FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL LIMIT 1`,
+      { replacements: [clientId, clientId, tankNumber, tankNumber], transaction }
+    );
+  }
+  const pond = pondRows?.[0];
+  if (!pond) return null;
+  const vDate = new Date(`${String(visitDate).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(vDate.getTime())) return null;
+  if (pond.seed_date) {
+    const sDate = new Date(`${String(pond.seed_date).slice(0, 10)}T00:00:00Z`);
+    if (!Number.isNaN(sDate.getTime())) {
+      return Math.max(0, Math.floor((vDate.getTime() - sDate.getTime()) / (1000 * 60 * 60 * 24)));
+    }
+  }
+  if (pond.doc !== null && pond.doc !== undefined && pond.doc_date) {
+    const dDate = new Date(`${String(pond.doc_date).slice(0, 10)}T00:00:00Z`);
+    const baseDoc = parseInt(pond.doc, 10);
+    if (!Number.isNaN(dDate.getTime()) && Number.isFinite(baseDoc)) {
+      return Math.max(0, baseDoc + Math.floor((vDate.getTime() - dDate.getTime()) / (1000 * 60 * 60 * 24)));
+    }
+  }
+  if (pond.doc !== null && pond.doc !== undefined) {
+    const baseDoc = parseInt(pond.doc, 10);
+    if (Number.isFinite(baseDoc)) return Math.max(0, baseDoc);
+  }
+  return null;
 };
 
 const getVisitCols = async () => {
@@ -189,7 +228,7 @@ const createVisit = async (req, res) => {
     gps_captured_at, gps_denied_reason, person_met, designation_met,
     meeting_type, meeting_highlights, remarks, visit_outcome, next_action,
     next_followup_date, brands, categories,
-    tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details,
+    tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details, sampling_details,
   } = req.body;
 
   if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
@@ -231,6 +270,7 @@ const createVisit = async (req, res) => {
   try {
     const cols = await getVisitCols();
     const hasDisease = cols.has('disease_details');
+    const hasSampling = cols.has('sampling_details');
     const uuid = uuidv4();
     const formattedGpsCapturedAt = gps_captured_at ? new Date(gps_captured_at).toISOString().slice(0, 19).replace('T', ' ') : null;
 
@@ -301,6 +341,19 @@ const createVisit = async (req, res) => {
     const jsonMedication = medication_details ? JSON.stringify(medication_details) : null;
     const jsonHarvest = harvest_details ? JSON.stringify(harvest_details) : null;
     const jsonDisease = disease_details ? JSON.stringify(disease_details) : null;
+    let normalizedSampling = sampling_details;
+    if (normalizedSampling && typeof normalizedSampling === 'object') {
+      const autoDoc = await computeDocFromTank({
+        tankId: tank_id,
+        clientId: client_id,
+        tankNumber: tank_number,
+        visitDate: visit_date,
+        transaction: t,
+      });
+      normalizedSampling = { ...normalizedSampling, doc: autoDoc !== null ? autoDoc : '' };
+    }
+    const jsonSampling = normalizedSampling ? JSON.stringify(normalizedSampling) : null;
+    const effectiveRemarks = remarks || (normalizedSampling?.remarks ? String(normalizedSampling.remarks) : null);
 
     const fields = [
       'uuid', 'visit_date', 'visit_time', 'salesperson_id', 'client_id', 'latitude', 'longitude',
@@ -313,13 +366,17 @@ const createVisit = async (req, res) => {
       latitude || null, longitude || null, gps_address || null,
       formattedGpsCapturedAt, gps_denied_reason || null,
       person_met || null, designation_met || null, meeting_type,
-      meeting_highlights || null, remarks || null, visit_outcome || null,
+      meeting_highlights || null, effectiveRemarks, visit_outcome || null,
       next_action || null, next_followup_date || null,
       tank_id || null, tank_number || null, jsonWaterQuality, jsonFeeding, jsonMedication, jsonHarvest,
     ];
     if (hasDisease) {
       fields.push('disease_details');
       replacements.push(jsonDisease);
+    }
+    if (hasSampling) {
+      fields.push('sampling_details');
+      replacements.push(jsonSampling);
     }
     fields.push('created_by');
     replacements.push(req.user.id);
@@ -471,6 +528,7 @@ const getVisit = async (req, res) => {
     visit.medication_details = safeParse(visit.medication_details);
     visit.harvest_details = safeParse(visit.harvest_details);
     visit.disease_details = safeParse(visit.disease_details);
+    visit.sampling_details = safeParse(visit.sampling_details);
 
     const secDb = Number(visit.seconds_since_creation);
     const secNode = visit.created_at ? Math.max(0, Math.floor((Date.now() - new Date(visit.created_at).getTime()) / 1000)) : 999999;
@@ -543,7 +601,7 @@ const updateVisit = async (req, res) => {
     visit_date, visit_time, person_met, designation_met, meeting_type,
     meeting_highlights, remarks, visit_outcome, next_action, next_followup_date,
     brands, categories,
-    tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details,
+    tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details, sampling_details,
   } = req.body;
 
     if (meeting_type === 'partial_harvest' && harvest_details !== undefined) {
@@ -603,11 +661,24 @@ const updateVisit = async (req, res) => {
 
     const cols = await getVisitCols();
     const hasDisease = cols.has('disease_details');
+    const hasSampling = cols.has('sampling_details');
     const jsonWaterQuality = water_quality !== undefined ? (water_quality ? JSON.stringify(water_quality) : null) : undefined;
     const jsonFeeding = feeding_details !== undefined ? (feeding_details ? JSON.stringify(feeding_details) : null) : undefined;
     const jsonMedication = medication_details !== undefined ? (medication_details ? JSON.stringify(medication_details) : null) : undefined;
     const jsonHarvest = harvest_details !== undefined ? (harvest_details ? JSON.stringify(harvest_details) : null) : undefined;
     const jsonDisease = disease_details !== undefined ? (disease_details ? JSON.stringify(disease_details) : null) : undefined;
+    let normalizedSampling = sampling_details;
+    if (normalizedSampling && typeof normalizedSampling === 'object') {
+      const autoDoc = await computeDocFromTank({
+        tankId: tank_id || visit.tank_id,
+        clientId: visit.client_id,
+        tankNumber: tank_number || visit.tank_number,
+        visitDate: visit_date || visit.visit_date,
+      });
+      normalizedSampling = { ...normalizedSampling, doc: autoDoc !== null ? autoDoc : '' };
+    }
+    const jsonSampling = normalizedSampling !== undefined ? (normalizedSampling ? JSON.stringify(normalizedSampling) : null) : undefined;
+    const effectiveRemarks = remarks || (normalizedSampling?.remarks ? String(normalizedSampling.remarks) : null);
 
     const t = await sequelize.transaction();
     try {
@@ -629,7 +700,7 @@ const updateVisit = async (req, res) => {
         designation_met || null,
         meeting_type || null,
         meeting_highlights || null,
-        remarks || null,
+        effectiveRemarks,
         visit_outcome || null,
         next_action || null,
         next_followup_date || null,
@@ -643,6 +714,10 @@ const updateVisit = async (req, res) => {
       if (hasDisease) {
         setParts.push('disease_details = CASE WHEN ? IS NOT NULL THEN ? ELSE disease_details END');
         replacements.push(jsonDisease !== undefined ? 1 : null, jsonDisease || null);
+      }
+      if (hasSampling) {
+        setParts.push('sampling_details = CASE WHEN ? IS NOT NULL THEN ? ELSE sampling_details END');
+        replacements.push(jsonSampling !== undefined ? 1 : null, jsonSampling || null);
       }
       setParts.push('updated_at=NOW()');
       replacements.push(req.params.id);
@@ -757,6 +832,15 @@ const uploadAttachment = async (req, res) => {
 const exportVisits = async (req, res) => {
   const { where, replacements } = buildVisitWhere(req.query, req.user.id, req.user.role);
   try {
+    if (req.query.meeting_type === 'sampling_data') {
+      const wb = new ExcelJS.Workbook();
+      await buildSamplingDataWorksheet(wb, where, replacements, { onlySamplingVisits: true });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename=sampling-data-report.xlsx');
+      await wb.xlsx.write(res);
+      return res.end();
+    }
+
     const [visits] = await sequelize.query(
       `SELECT v.visit_date, v.visit_time, sp.full_name as salesperson, c.company_name, c.city,
               v.meeting_type, v.person_met, v.visit_outcome, v.approval_status, v.next_followup_date

@@ -72,6 +72,7 @@ export default function VisitDetail() {
 
   const wq = visit?.water_quality || {};
   const fd = visit?.feeding_details || {};
+  const sd = visit?.sampling_details || {};
   const meds = Array.isArray(visit?.medication_details) ? visit.medication_details : [];
   const hd = visit?.harvest_details || {};
   const partialHarvests = Array.isArray(hd.partial_harvests) ? hd.partial_harvests : [];
@@ -84,6 +85,7 @@ export default function VisitDetail() {
   const hasFeeding = Object.keys(fd).some((k) => fd[k] !== '' && fd[k] !== null && fd[k] !== undefined);
   const hasMedication = meds.length > 0;
   const hasHarvest = partialHarvests.length > 0 || (finalHarvest && Object.keys(finalHarvest).some((k) => finalHarvest[k]));
+  const hasSampling = Object.keys(sd).some((k) => sd[k] !== '' && sd[k] !== null && sd[k] !== undefined);
 
   return (
     <div className="space-y-6 fade-in max-w-5xl mx-auto pb-12">
@@ -205,6 +207,74 @@ export default function VisitDetail() {
           </p>
         )}
       </div>
+
+      {/* SECTION: SAMPLING DATA (If available) */}
+      {hasSampling && (
+        <div className="card overflow-hidden">
+          <div className="card-header bg-gray-50/70 border-b border-gray-100 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <ScaleIcon className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-gray-900">Sampling Data</h2>
+                <p className="text-[11px] text-gray-500">Growth sampling, count, feed consumption, and estimated FCR</p>
+              </div>
+            </div>
+            {sd.doc !== '' && sd.doc !== null && sd.doc !== undefined && (
+              <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg border border-indigo-100">
+                DOC: {sd.doc} Days
+              </span>
+            )}
+          </div>
+          <div className="p-4 sm:p-5 space-y-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Present ABW (g)</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.present_abw !== '' && sd.present_abw !== null && sd.present_abw !== undefined ? `${sd.present_abw} g` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Count</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.count !== '' && sd.count !== null && sd.count !== undefined ? sd.count : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">DOC</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.doc !== '' && sd.doc !== null && sd.doc !== undefined ? sd.doc : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Feed Consumption</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.cumulative_feed_consumption !== '' && sd.cumulative_feed_consumption !== null && sd.cumulative_feed_consumption !== undefined ? `${sd.cumulative_feed_consumption} kg` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Cumulative Feed (Chart)</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.cumulative_feed_chart !== '' && sd.cumulative_feed_chart !== null && sd.cumulative_feed_chart !== undefined ? `${sd.cumulative_feed_chart} kg` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200">
+                <span className="text-emerald-700 block text-[11px] font-semibold">Estimated FCR</span>
+                <span className="text-sm sm:text-base font-bold text-emerald-900 font-mono mt-0.5 block">
+                  {sd.estimated_fcr !== '' && sd.estimated_fcr !== null && sd.estimated_fcr !== undefined ? sd.estimated_fcr : '—'}
+                </span>
+              </div>
+            </div>
+            {sd.remarks && (
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px] font-semibold">Remarks</span>
+                <p className="text-gray-800 mt-0.5 whitespace-pre-line">{sd.remarks}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* SECTION 1: WATER QUALITY TEST DETAILS */}
       <div className="card overflow-hidden">

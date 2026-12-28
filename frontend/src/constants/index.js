@@ -35,6 +35,7 @@ export const MEETING_TYPES = [
   { value: 'partial_harvest', label: 'Partial Harvest' },
   { value: 'final_harvest', label: 'Final Harvest' },
   { value: 'harvest_details', label: 'Harvest Details' },
+  { value: 'sampling_data', label: 'Sampling Data' },
   { value: 'all', label: 'All Details (Full Inspection)' },
   { value: 'follow_up', label: 'Follow-up' },
   { value: 'cold_call', label: 'Cold Call' },

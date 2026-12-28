@@ -244,6 +244,18 @@ app.listen(PORT, async () => {
       logger.warn('Followups column verify note: ' + fColErr.message);
     }
 
+    // Ensure visits.sampling_details column exists
+    try {
+      const [vCols] = await sequelize.query('DESCRIBE visits;');
+      const vColNames = vCols.map(c => c.Field);
+      if (!vColNames.includes('sampling_details')) {
+        await sequelize.query('ALTER TABLE visits ADD COLUMN sampling_details JSON NULL;');
+        logger.info('Added sampling_details column to visits table.');
+      }
+    } catch (vColErr) {
+      logger.warn('Visits column verify note: ' + vColErr.message);
+    }
+
   } catch (err) {
     logger.warn('Table cleanup note: ' + err.message);
   }

@@ -305,11 +305,12 @@ export default function Reports() {
   const followupsMeta = followupsResponse?.pagination || followupsResponse?.meta;
 
   // 6. Handle Export Excel
-  const handleExport = async () => {
+  const handleExport = async (overrideType) => {
     setExporting(true);
     try {
+      const exportType = typeof overrideType === 'string' ? overrideType : tab;
       const params = {
-        type: tab,
+        type: exportType,
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
         region: region || undefined,
@@ -320,16 +321,16 @@ export default function Reports() {
       };
       const res = await reportApi.export(params);
 
-      let filename = `${tab}-report.xlsx`;
+      let filename = exportType === 'sampling_data' ? 'sampling-data-report.xlsx' : `${exportType}-report.xlsx`;
       if (farmerId) {
         const f = farmerOptions.find(o => o.value === farmerId);
-        if (f) filename = `${f.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_report.xlsx`;
+        if (f) filename = `${f.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${exportType}_report.xlsx`;
       } else if (technicianId) {
         const t = techOptions.find(o => o.value === technicianId);
-        if (t) filename = `${t.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_technician_report.xlsx`;
+        if (t) filename = `${t.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${exportType}_report.xlsx`;
       } else if (asmId) {
         const a = asmOptions.find(o => o.value === asmId);
-        if (a) filename = `${a.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_asm_report.xlsx`;
+        if (a) filename = `${a.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${exportType}_report.xlsx`;
       }
 
       downloadBlob(res.data, filename);
@@ -393,14 +394,24 @@ export default function Reports() {
         <div>
           <h1 className="page-title">Reports</h1>
         </div>
-        <button
-          onClick={handleExport}
-          disabled={exporting}
-          className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
-        >
-          <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
-          <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleExport('sampling_data')}
+            disabled={exporting}
+            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
+            <span>{exporting ? 'Exporting...' : 'Sampling Data'}</span>
+          </button>
+          <button
+            onClick={() => handleExport()}
+            disabled={exporting}
+            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
+            <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}

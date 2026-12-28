@@ -366,6 +366,15 @@ export default function TechnicianReports() {
 
             <button
               type="button"
+              onClick={() => handleDownload('sampling_data')}
+              disabled={downloading}
+              className="px-3 py-1.5 text-xs font-medium border border-gray-300 rounded bg-white text-gray-900 hover:bg-gray-50 disabled:opacity-50 transition"
+            >
+              Sampling Data
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleDownload('visits')}
               disabled={downloading}
               className="px-3 py-1.5 text-xs font-medium border border-gray-300 rounded bg-white text-gray-900 hover:bg-gray-50 disabled:opacity-50 transition"
