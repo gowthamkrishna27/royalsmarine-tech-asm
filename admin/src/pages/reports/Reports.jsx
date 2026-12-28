@@ -321,7 +321,11 @@ export default function Reports() {
       };
       const res = await reportApi.export(params);
 
-      let filename = exportType === 'sampling_data' ? 'sampling-data-report.xlsx' : `${exportType}-report.xlsx`;
+      let filename = exportType === 'sampling_data'
+        ? 'sampling-data-report.xlsx'
+        : exportType === 'harvest_data'
+          ? 'harvest-data-report.xlsx'
+          : `${exportType}-report.xlsx`;
       if (farmerId) {
         const f = farmerOptions.find(o => o.value === farmerId);
         if (f) filename = `${f.label.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${exportType}_report.xlsx`;
@@ -394,7 +398,15 @@ export default function Reports() {
         <div>
           <h1 className="page-title">Reports</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => handleExport('harvest_data')}
+            disabled={exporting}
+            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
+          >
+            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
+            <span>{exporting ? 'Exporting...' : 'Harvest Data'}</span>
+          </button>
           <button
             onClick={() => handleExport('sampling_data')}
             disabled={exporting}

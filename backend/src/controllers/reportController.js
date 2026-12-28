@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const sequelize = require('../config/database');
 const { sendSuccess, sendError } = require('../utils/response');
 const { buildSamplingDataWorksheet } = require('../utils/samplingExport');
+const { buildHarvestDataWorksheet } = require('../utils/harvestExport');
 
 const salespersonVisitReport = async (req, res) => {
   const { from_date, to_date, salesperson_id, region, asm_id, technician_id, farmer_id } = req.query;
@@ -244,104 +245,16 @@ const exportReport = async (req, res) => {
         ]);
       });
 
-      // Sheet 2: Harvest Records (Partial & Final)
-      const wsHarvest = wb.addWorksheet('Harvest Records');
-      const harvestHeaders = [
-        'Date',
-        'Farmer',
-        'City',
-        'Tank / Pond',
-        'Harvest Type',
-        'Harvest #',
-        'DOC',
-        'Count',
-        'ABW (g)',
-        'Quantity (kg)',
-        'Biomass (kg)',
-        'Total Feed (kg)',
-        'FCR',
-        'Total Count',
-        'Survival %',
-        'Technical Executive'
-      ];
-      wsHarvest.addRow(harvestHeaders);
-      wsHarvest.getRow(1).font = { bold: true };
+      // Sheet 2: Harvest Data (exact template format with live formulas)
+      await buildHarvestDataWorksheet(wb, baseWhere, replacements);
 
-      const [harvestRows] = await sequelize.query(
-        `SELECT v.id, v.visit_date, v.tank_number, v.harvest_details,
-                c.company_name, c.city,
-                sp.full_name as salesperson_name
-         FROM visits v
-         JOIN clients c ON v.client_id = c.id
-         JOIN users sp ON v.salesperson_id = sp.id
-         WHERE ${baseWhere} AND v.harvest_details IS NOT NULL AND v.harvest_details != ''
-         ORDER BY v.visit_date DESC, v.id DESC`,
-        { replacements }
-      );
-
-      for (const r of harvestRows) {
-        let hd = r.harvest_details;
-        if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch (e) { } }
-        if (hd && typeof hd === 'object') {
-          const partials = Array.isArray(hd.partial_harvests) ? hd.partial_harvests : (hd.partial_harvest ? [hd.partial_harvest] : []);
-          for (let i = 0; i < partials.length; i++) {
-            const p = partials[i];
-            wsHarvest.addRow([
-              p.date || r.visit_date,
-              r.company_name,
-              r.city || '—',
-              r.tank_number || '—',
-              'Partial Harvest',
-              p.harvest_no || (i + 1),
-              p.doc || '—',
-              p.count || '—',
-              p.abw ? `${p.abw} g` : '—',
-              p.harvested_quantity ? `${p.harvested_quantity} kg` : '—',
-              p.harvested_biomass ? `${p.harvested_biomass} kg` : '—',
-              '—',
-              '—',
-              '—',
-              '—',
-              r.salesperson_name
-            ]);
-          }
-          if (hd.final_harvest && typeof hd.final_harvest === 'object') {
-            const fh = hd.final_harvest;
-            const hasData = Object.values(fh).some(val => val !== null && val !== undefined && val !== '');
-            if (hasData) {
-              const derived = hd.derived || {};
-              wsHarvest.addRow([
-                fh.date || r.visit_date,
-                r.company_name,
-                r.city || '—',
-                r.tank_number || '—',
-                'Final Harvest',
-                'Final',
-                fh.doc || '—',
-                fh.count || '—',
-                fh.abw ? `${fh.abw} g` : '—',
-                fh.harvested_quantity ? `${fh.harvested_quantity} kg` : '—',
-                fh.harvested_biomass ? `${fh.harvested_biomass} kg` : '—',
-                derived.totalFeed || derived.total_feed || '—',
-                derived.fcr || '—',
-                derived.totalCount || fh.count || '—',
-                derived.survival || derived.survival_percentage || '—',
-                r.salesperson_name
-              ]);
-            }
-          }
-        }
-      }
-
-      [wsVisits, wsHarvest].forEach(sheet => {
-        sheet.columns.forEach(column => {
-          let maxLength = 0;
-          column.eachCell({ includeEmpty: true }, cell => {
-            const val = cell.value ? String(cell.value) : '';
-            maxLength = Math.max(maxLength, val.length);
-          });
-          column.width = Math.max(maxLength + 3, 12);
+      wsVisits.columns.forEach(column => {
+        let maxLength = 0;
+        column.eachCell({ includeEmpty: true }, cell => {
+          const val = cell.value ? String(cell.value) : '';
+          maxLength = Math.max(maxLength, val.length);
         });
+        column.width = Math.max(maxLength + 3, 12);
       });
 
       const safeName = farmerName.replace(/[^a-z0-9]/gi, '_');
@@ -468,216 +381,10 @@ const exportReport = async (req, res) => {
       }
     } else if (type === 'harvest_data') {
       const wb = new ExcelJS.Workbook();
-      const wsHarvest = wb.addWorksheet('Harvesting Data Sheet');
-
-      // Title Row
-      const titleRow = new Array(31).fill('');
-      titleRow[12] = 'Harvesting Data Sheet';
-      const r1 = wsHarvest.addRow(titleRow);
-      r1.font = { bold: true, size: 14 };
-
-      // Grouping Header Row
-      const groupRow = new Array(31).fill('');
-      groupRow[14] = 'Partial Harvest';
-      groupRow[19] = 'Final Harvest';
-      groupRow[24] = 'Total Material';
-      const r2 = wsHarvest.addRow(groupRow);
-      r2.font = { bold: true, size: 11 };
-
-      // Column Headers Row
-      const harvestHeaders = [
-        'S. No',
-        'ASM/RM',
-        'Farmer Name and Details',
-        'Mobile No',
-        'District',
-        'Village',
-        'Brand Name',
-        'Water Source',
-        'Salinity',
-        'Pond No. ',
-        'Pond Area (Acres)',
-        'Date of Stocking ',
-        'No. of Seed Stocked (Laksh)',
-        'Stocking density (Pcs/sqm)',
-        'Date of Partial Harvest',
-        'DOC at Partial Harvest',
-        'Count of Partial Harvest',
-        'Quantity  of Partial Harvest (Kgs)',
-        'Partial Harvestd Seed',
-        'Date of Final Harvest ',
-        'DOC at Final Harvest',
-        'Count Final  Harvest',
-        'Quantity at Final Harvest (Kgs)',
-        'Final Harvestd Seed',
-        'Total Quantity Harvested (Kgs)',
-        'Cumulative Feed Consumption (Kgs)',
-        ' FCR',
-        'Total No. Harvested',
-        'Survival (%)',
-        'Soil Type',
-        'Remarks'
-      ];
-      const r3 = wsHarvest.addRow(harvestHeaders);
-      r3.font = { bold: true };
-
-      // Query harvest visits matching filters
-      const [rows] = await sequelize.query(
-        `SELECT v.id as visit_id, v.visit_date, v.tank_number, v.tank_id, v.harvest_details,
-                v.feeding_details, v.water_quality, v.remarks as visit_remarks,
-                c.id as client_id, c.company_name, c.contact_person, c.mobile as farmer_mobile,
-                c.district, c.village, c.area as farmer_area,
-                sp.id as salesperson_id, sp.full_name as salesperson_name,
-                COALESCE(pm.id, cm.id, sm.id) as manager_id,
-                COALESCE(pm.full_name, cm.full_name, sm.full_name) as manager_name,
-                p.id as pond_id, p.pond_name, p.area_acres, p.area as pond_area,
-                p.location as pond_location,
-                p.water_source, p.water_type, p.salinity as pond_salinity, p.soil_type,
-                p.seed_date, p.stocking_quantity_lakhs, p.feed_type, p.dealer_name,
-                p.fcr as pond_fcr, p.remarks as pond_remarks
-         FROM visits v
-         JOIN clients c ON v.client_id = c.id
-         JOIN users sp ON v.salesperson_id = sp.id
-         LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
-         LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
-         LEFT JOIN users cm ON cm.id = c.assigned_manager_id AND cm.status = 'active' AND cm.deleted_at IS NULL
-         LEFT JOIN users sm ON sm.id = sp.manager_id AND sm.status = 'active' AND sm.deleted_at IS NULL
-         WHERE ${baseWhere} AND v.harvest_details IS NOT NULL AND v.harvest_details != '' AND v.harvest_details != '{}' AND v.harvest_details != 'null'
-         ORDER BY v.visit_date DESC, v.id DESC`,
-        { replacements }
-      );
-
-      // Group visits by unique pond/tank per client so partial & final harvest sit on one row
-      const pondMap = new Map();
-      for (const r of rows) {
-        const pondKey = `${r.client_id}_${r.pond_id || r.tank_number || r.visit_id}`;
-        if (!pondMap.has(pondKey)) {
-          pondMap.set(pondKey, {
-            rep: r,
-            visits: [],
-          });
-        }
-        pondMap.get(pondKey).visits.push(r);
-      }
-
-      let serialNo = 1;
-      for (const [, item] of pondMap.entries()) {
-        const r = item.rep;
-        let partialHarvest = null;
-        let finalHarvest = null;
-
-        for (const v of item.visits) {
-          let hd = v.harvest_details;
-          if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch (e) { } }
-          if (hd && typeof hd === 'object') {
-            if (!finalHarvest && hd.final_harvest && typeof hd.final_harvest === 'object') {
-              const hasFinal = Object.values(hd.final_harvest).some(val => val !== null && val !== undefined && val !== '');
-              if (hasFinal) {
-                finalHarvest = { ...hd.final_harvest, date: hd.final_harvest.date || v.visit_date, derived: hd.derived || {} };
-              }
-            }
-            if (!partialHarvest) {
-              const partials = Array.isArray(hd.partial_harvests) ? hd.partial_harvests : (hd.partial_harvest ? [hd.partial_harvest] : []);
-              if (partials.length > 0) {
-                partialHarvest = { ...partials[0], date: partials[0].date || v.visit_date };
-              }
-            }
-          }
-        }
-
-        // Calculations
-        const areaAcres = parseFloat(r.area_acres || r.pond_area || 0) || 0;
-        let seedStocked = 0;
-        if (r.stocking_quantity_lakhs) {
-          const rawQty = parseFloat(r.stocking_quantity_lakhs);
-          seedStocked = rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
-        }
-        let density = '';
-        if (seedStocked > 0 && areaAcres > 0) {
-          density = Math.round(seedStocked / (areaAcres * 4000));
-        }
-
-        // Partial Harvest values
-        const partialDate = partialHarvest?.date || '';
-        const partialDoc = partialHarvest?.doc || '';
-        const partialCount = parseFloat(partialHarvest?.count) || '';
-        const partialQty = parseFloat(partialHarvest?.harvested_quantity || partialHarvest?.harvested_biomass || partialHarvest?.biomass || 0) || 0;
-        const partialSeed = (partialQty > 0 && partialCount > 0) ? Math.round(partialQty * partialCount) : 0;
-
-        // Final Harvest values
-        const finalDate = finalHarvest?.date || '';
-        const finalDoc = finalHarvest?.doc || '';
-        const finalCount = parseFloat(finalHarvest?.count) || '';
-        const finalQty = parseFloat(finalHarvest?.harvested_quantity || finalHarvest?.total_biomass || finalHarvest?.harvested_biomass || 0) || 0;
-        const finalSeed = (finalQty > 0 && finalCount > 0) ? Math.round(finalQty * finalCount) : 0;
-
-        // Total Material values
-        const totalQty = (partialQty + finalQty) || (finalQty || partialQty || 0);
-        const cumFeed = parseFloat(finalHarvest?.derived?.totalFeed || finalHarvest?.derived?.total_feed || finalHarvest?.total_feed || 0) || 0;
-        let fcr = '';
-        if (cumFeed > 0 && totalQty > 0) {
-          fcr = cumFeed / totalQty;
-        } else if (r.pond_fcr) {
-          fcr = parseFloat(r.pond_fcr) || '';
-        }
-        const totalNoHarvested = partialSeed + finalSeed;
-        let survival = '';
-        if (totalNoHarvested > 0 && seedStocked > 0) {
-          survival = Math.round((totalNoHarvested / seedStocked) * 100);
-        } else if (finalHarvest?.derived?.survival || finalHarvest?.derived?.survival_percentage) {
-          survival = parseFloat(finalHarvest.derived.survival || finalHarvest.derived.survival_percentage) || '';
-        }
-
-        const soilType = r.soil_type || 'Black';
-        const remarks = finalHarvest?.remarks || partialHarvest?.remarks || r.visit_remarks || r.pond_remarks || '';
-
-        wsHarvest.addRow([
-          serialNo++,
-          r.manager_name || r.salesperson_name || '',
-          r.company_name || r.contact_person || '',
-          r.farmer_mobile || '',
-          r.district || '',
-          r.village || '',
-          r.feed_type || r.dealer_name || 'Premium',
-          r.water_source || r.water_type || 'Creak+Canel',
-          r.pond_salinity || '',
-          r.tank_number || r.pond_name || '',
-          areaAcres || '',
-          r.seed_date ? String(r.seed_date).slice(0, 10) : '',
-          seedStocked || '',
-          density || '',
-          partialDate,
-          partialDoc,
-          partialCount,
-          partialQty || '',
-          partialSeed,
-          finalDate,
-          finalDoc,
-          finalCount,
-          finalQty || '',
-          finalSeed,
-          totalQty || '',
-          cumFeed || '',
-          fcr !== '' ? Number(fcr) : '',
-          totalNoHarvested || '',
-          survival !== '' ? Number(survival) : '',
-          soilType,
-          remarks
-        ]);
-      }
+      await buildHarvestDataWorksheet(wb, baseWhere, replacements);
 
       // Sheet 2: Sampling & Growth Data Sheet
       await buildSamplingDataWorksheet(wb, baseWhere, replacements, { onlySamplingVisits: false });
-
-      // Auto-fit column widths on harvest worksheet
-      wsHarvest.columns.forEach(column => {
-        let maxLength = 0;
-        column.eachCell({ includeEmpty: true }, cell => {
-          const val = cell.value ? String(cell.value) : '';
-          maxLength = Math.max(maxLength, val.length);
-        });
-        column.width = Math.max(maxLength + 2, 11);
-      });
 
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename=harvest-data-report.xlsx`);
