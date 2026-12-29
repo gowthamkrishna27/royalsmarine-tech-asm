@@ -399,22 +399,26 @@ export default function Reports() {
           <h1 className="page-title">Reports</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => handleExport('harvest_data')}
-            disabled={exporting}
-            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
-          >
-            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
-            <span>{exporting ? 'Exporting...' : 'Harvest Data'}</span>
-          </button>
-          <button
-            onClick={() => handleExport('sampling_data')}
-            disabled={exporting}
-            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
-          >
-            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
-            <span>{exporting ? 'Exporting...' : 'Sampling Data'}</span>
-          </button>
+          {tab === 'visits' && (
+            <>
+              <button
+                onClick={() => handleExport('harvest_data')}
+                disabled={exporting}
+                className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
+                <span>{exporting ? 'Exporting...' : 'Harvest Data'}</span>
+              </button>
+              <button
+                onClick={() => handleExport('sampling_data')}
+                disabled={exporting}
+                className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
+                <span>{exporting ? 'Exporting...' : 'Sampling Data'}</span>
+              </button>
+            </>
+          )}
           <button
             onClick={() => handleExport()}
             disabled={exporting}
