@@ -1456,28 +1456,191 @@ const getClientProfile = async (req, res) => {
   }
 };
 
+const CLIENT_TYPE_LABELS = {
+  existing_client: 'Existing Farmer',
+  new_prospect: 'New Prospect',
+  retailer: 'Retailer',
+  corporate: 'Corporate',
+  distributor: 'Distributor',
+  government: 'Government',
+  other: 'Other',
+};
+
+const formatClientType = (val) => {
+  if (!val) return '';
+  return CLIENT_TYPE_LABELS[val] || String(val).replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
+
 const exportClients = async (req, res) => {
+  await ensurePondAssignmentCols();
   const { where, replacements } = buildClientWhere(req.query, req.user.id, req.user.role);
   try {
+    const docCols = await getPondDocCols();
+    const pondClientMatch = docCols.hasFarmerId ? '(p.client_id = c.id OR p.farmer_id = c.id)' : 'p.client_id = c.id';
+    const pondScope = buildPondScopeClause(req.user.id, req.user.role, req.query, 'p', 'c');
+    const pondScopeSql = pondScope.sql === '1=1' ? '' : `AND ${pondScope.sql}`;
+    const areaColExpr = docCols.hasAreaAcres
+      ? (docCols.hasArea ? 'COALESCE(p.area_acres, p.area, 0)' : 'COALESCE(p.area_acres, 0)')
+      : (docCols.hasArea ? 'COALESCE(p.area, 0)' : '0');
+
     const [clients] = await sequelize.query(
-      `SELECT c.company_name, c.contact_person, c.designation, c.mobile, c.alternate_mobile,
-              c.email, c.address, c.city, c.state, c.pincode, c.industry_type, c.client_type,
-              c.status, sp.full_name as salesperson, m.full_name as manager, c.created_at
+      `SELECT c.company_name, c.contact_person, c.mobile,
+              c.village, c.city, c.area, c.address,
+              c.farm_extent_acres, c.number_of_tanks, c.client_type,
+              COALESCE(
+                NULLIF((
+                  SELECT GROUP_CONCAT(DISTINCT psp.full_name ORDER BY psp.full_name SEPARATOR ', ')
+                  FROM ponds p
+                  JOIN users psp ON psp.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) AND psp.status = 'active' AND psp.deleted_at IS NULL
+                  WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+                ), ''),
+                sp.full_name
+              ) as salesperson_name,
+              COALESCE(
+                NULLIF((
+                  SELECT GROUP_CONCAT(DISTINCT pm.full_name ORDER BY pm.full_name SEPARATOR ', ')
+                  FROM ponds p
+                  LEFT JOIN users psp ON psp.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) AND psp.status = 'active' AND psp.deleted_at IS NULL
+                  JOIN users pm ON pm.id = COALESCE(p.assigned_manager_id, psp.manager_id, c.assigned_manager_id) AND pm.status = 'active' AND pm.deleted_at IS NULL
+                  WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+                ), ''),
+                m.full_name
+              ) as manager_name,
+              (
+                SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(p.location), '') ORDER BY p.id SEPARATOR ', ')
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+              ) as tank_locations,
+              (
+                SELECT COUNT(DISTINCT p.id)
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+              ) as scoped_tanks_count,
+              (
+                SELECT SUM(${areaColExpr})
+                FROM ponds p
+                WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+              ) as total_pond_acres,
+              COALESCE(
+                NULLIF((
+                  SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(COALESCE(pm.region, pu_m.region, pu.region)), '') SEPARATOR ', ')
+                  FROM ponds p
+                  LEFT JOIN users pu ON pu.id = COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) AND pu.status = 'active' AND pu.deleted_at IS NULL
+                  LEFT JOIN users pm ON pm.id = p.assigned_manager_id AND pm.status = 'active' AND pm.deleted_at IS NULL
+                  LEFT JOIN users pu_m ON pu_m.id = pu.manager_id AND pu_m.status = 'active' AND pu_m.deleted_at IS NULL
+                  WHERE ${pondClientMatch} AND p.deleted_at IS NULL ${pondScopeSql}
+                ), ''),
+                NULLIF(TRIM(COALESCE(m.region, sp_m.region, sp.region)), ''),
+                ''
+              ) as farmer_region
        FROM clients c
-       LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id
-       LEFT JOIN users m ON c.assigned_manager_id = m.id
+       LEFT JOIN users sp ON c.assigned_salesperson_id = sp.id AND sp.status = 'active' AND sp.deleted_at IS NULL
+       LEFT JOIN users m ON c.assigned_manager_id = m.id AND m.status = 'active' AND m.deleted_at IS NULL
+       LEFT JOIN users sp_m ON sp.manager_id = sp_m.id AND sp_m.status = 'active' AND sp_m.deleted_at IS NULL
        WHERE ${where} ORDER BY c.company_name`,
-      { replacements }
+      {
+        replacements: [
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...pondScope.replacements,
+          ...replacements,
+        ],
+      }
     );
 
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Clients');
-    ws.addRow(['Company', 'Contact Person', 'Designation', 'Mobile', 'Alt Mobile', 'Email',
-      'Address', 'City', 'State', 'Pincode', 'Industry', 'Type', 'Status', 'Salesperson', 'Manager', 'Created']);
-    clients.forEach(c => ws.addRow(Object.values(c)));
+    const ws = wb.addWorksheet('Sheet1');
+
+    // Merged Title Banner: A1:I2
+    ws.mergeCells('A1:I2');
+    const titleCell = ws.getCell('A1');
+    titleCell.value = 'FARMERS INFORMATION';
+    titleCell.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+    titleCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF0D0D0D' },
+    };
+    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    ws.getRow(1).height = 22;
+    ws.getRow(2).height = 22;
+
+    // Header Row: A3:I3
+    const headers = [
+      'Farmer Name',
+      'Mobile Number',
+      'Location',
+      'No.of Tanks',
+      'Acres',
+      'ASM',
+      'Technical executive',
+      'Type of Farmer',
+      'Region',
+    ];
+    const headerRow = ws.getRow(3);
+    headerRow.values = headers;
+    headerRow.height = 24;
+    const thinBorder = {
+      top: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+      bottom: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+      left: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+      right: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+    };
+    for (let col = 1; col <= headers.length; col++) {
+      const cell = headerRow.getCell(col);
+      cell.font = { bold: true, color: { argb: 'FF000000' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFFFFF00' },
+      };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = thinBorder;
+    }
+
+    // Data Rows starting at row 4
+    clients.forEach((c) => {
+      const tanksCount = Number(c.scoped_tanks_count) > 0
+        ? Number(c.scoped_tanks_count)
+        : Number(c.number_of_tanks || 0);
+      const totalAcres = Number(c.total_pond_acres) > 0
+        ? Number(Number(c.total_pond_acres).toFixed(2))
+        : (parseFloat(c.farm_extent_acres) ? Number(parseFloat(c.farm_extent_acres).toFixed(2)) : 0);
+      const location = c.tank_locations
+        || [c.village, c.city, c.area].filter(Boolean).join(', ')
+        || c.address
+        || '';
+
+      const row = ws.addRow([
+        c.company_name || c.contact_person || '',
+        c.mobile || '',
+        location,
+        tanksCount,
+        totalAcres,
+        c.manager_name || '',
+        c.salesperson_name || '',
+        formatClientType(c.client_type),
+        c.farmer_region || '',
+      ]);
+      for (let col = 1; col <= headers.length; col++) {
+        row.getCell(col).border = thinBorder;
+        row.getCell(col).alignment = { vertical: 'middle' };
+      }
+      row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+      row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    // Set sensible column widths
+    const widths = [24, 16, 22, 13, 12, 22, 24, 18, 20];
+    widths.forEach((w, idx) => {
+      ws.getColumn(idx + 1).width = w;
+    });
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename=clients.xlsx');
+    res.setHeader('Content-Disposition', 'attachment; filename="Farmers information.xlsx"');
     await wb.xlsx.write(res);
     res.end();
   } catch (err) {
