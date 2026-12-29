@@ -481,30 +481,56 @@ export default function VisitDetail() {
               </div>
             )}
 
-            {derived && (
-              <div className="p-3 bg-white border border-gray-200 rounded-xl text-xs grid grid-cols-2 sm:grid-cols-5 gap-3 shadow-xs">
-                <div>
-                  <span className="text-gray-400 text-[10px] block">Total Biomass</span>
-                  <span className="font-bold text-gray-900 font-mono text-sm">{derived.avgBiomass || derived.total_biomass || '—'} kg</span>
+            {derived && (() => {
+              const totalBiomassNum = parseFloat(derived.avgBiomass ?? derived.total_biomass ?? finalHarvest?.harvested_biomass ?? finalHarvest?.harvested_quantity);
+              const totalCountNum = parseFloat(derived.totalCount ?? finalHarvest?.count);
+              const harvestedSeedNum = (!isNaN(totalBiomassNum) && totalBiomassNum > 0 && !isNaN(totalCountNum) && totalCountNum > 0)
+                ? Math.round(totalBiomassNum * totalCountNum)
+                : null;
+              const rawSeed = parseFloat(visit.pond_stocking_quantity_lakhs ?? fd?.seed_quantity);
+              const seedStockedNum = !isNaN(rawSeed) && rawSeed > 0 ? (rawSeed < 1000 ? rawSeed * 100000 : rawSeed) : NaN;
+              const computedSurvivalNum = (harvestedSeedNum !== null && !isNaN(seedStockedNum) && seedStockedNum > 0)
+                ? (harvestedSeedNum / seedStockedNum) * 100
+                : parseFloat(derived.survival ?? derived.survival_percentage);
+              const survivalDisplay = !isNaN(computedSurvivalNum) ? `${computedSurvivalNum.toFixed(1)}%` : (derived.survival || derived.survival_percentage || '—');
+              const isOver100 = !isNaN(computedSurvivalNum) && computedSurvivalNum > 100;
+              return (
+                <div className="p-3 bg-white border border-gray-200 rounded-xl text-xs grid grid-cols-2 sm:grid-cols-6 gap-3 shadow-xs">
+                  <div>
+                    <span className="text-gray-400 text-[10px] block">Total Biomass</span>
+                    <span className="font-bold text-gray-900 font-mono text-sm">{derived.avgBiomass || derived.total_biomass || '—'} kg</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px] block">Total Feed</span>
+                    <span className="font-bold text-gray-900 font-mono text-sm">{derived.totalFeed || (derived.total_feed ? `${derived.total_feed} kg` : '—')}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px] block">FCR</span>
+                    <span className="font-bold text-emerald-700 font-mono text-sm">{derived.fcr || '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px] block">Total Count</span>
+                    <span className="font-bold text-blue-700 font-mono text-sm">{derived.totalCount || finalHarvest?.count || '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px] block">Harvested Seed</span>
+                    <span className="font-bold text-indigo-700 font-mono text-sm">{harvestedSeedNum !== null ? harvestedSeedNum.toLocaleString() : '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-[10px] block flex items-center gap-1">
+                      Survival
+                      {isOver100 && (
+                        <span className="inline-block w-2 h-2 rounded-full bg-red-600" title="Survival exceeds 100%" />
+                      )}
+                    </span>
+                    <span className={`font-bold font-mono text-sm inline-flex items-center gap-1 ${isOver100 ? 'text-red-600' : 'text-gray-900'}`}>
+                      {survivalDisplay}
+                      {isOver100 && <ExclamationTriangleIcon className="w-4 h-4 text-red-600 shrink-0" title="Survival exceeds 100%" />}
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-gray-400 text-[10px] block">Total Feed</span>
-                  <span className="font-bold text-gray-900 font-mono text-sm">{derived.totalFeed || (derived.total_feed ? `${derived.total_feed} kg` : '—')}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 text-[10px] block">FCR</span>
-                  <span className="font-bold text-emerald-700 font-mono text-sm">{derived.fcr || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 text-[10px] block">Total Count</span>
-                  <span className="font-bold text-blue-700 font-mono text-sm">{derived.totalCount || finalHarvest?.count || '—'}</span>
-                </div>
-                <div>
-                  <span className="text-gray-400 text-[10px] block">Survival</span>
-                  <span className="font-bold text-gray-900 font-mono text-sm">{derived.survival || derived.survival_percentage || '—'}</span>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}

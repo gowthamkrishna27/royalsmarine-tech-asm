@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { visitApi } from '../../services/api';
 import { PageSpinner } from '../../components/common/Spinner';
 import Pagination from '../../components/common/Pagination';
@@ -17,14 +17,24 @@ const VISIT_MEETING_TYPES = MEETING_TYPES.filter((m) => !EXCLUDED_MEETING_TYPES.
 
 export default function Visits() {
   const limit = useViewportPageSize({ headerOffset: 300, rowHeight: 44, mobileHeaderOffset: 340, mobileRowHeight: 92, min: 5, max: 20 });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialFarmerId = searchParams.get('client_id') || searchParams.get('farmer_id') || '';
   const [page, setPage] = useState(1);
   const [region, setRegion] = useState('');
   const [asmId, setAsmId] = useState('');
   const [techId, setTechId] = useState('');
-  const [farmerId, setFarmerId] = useState('');
+  const [farmerId, setFarmerId] = useState(initialFarmerId);
   const [meetingType, setMeetingType] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+
+  useEffect(() => {
+    const paramFarmerId = searchParams.get('client_id') || searchParams.get('farmer_id') || '';
+    if (paramFarmerId !== farmerId) {
+      setFarmerId(paramFarmerId);
+      setPage(1);
+    }
+  }, [searchParams]);
 
   // Fetch filter metadata (regions, ASMs, techs, farmers)
   const { data: filterMeta } = useQuery({
@@ -232,6 +242,12 @@ export default function Visits() {
     setFromDate('');
     setToDate('');
     setPage(1);
+    if (searchParams.has('client_id') || searchParams.has('farmer_id')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('client_id');
+      next.delete('farmer_id');
+      setSearchParams(next, { replace: true });
+    }
   };
 
   const hasActiveFilters = Boolean(

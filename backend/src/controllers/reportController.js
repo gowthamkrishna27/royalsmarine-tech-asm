@@ -658,20 +658,131 @@ const exportReport = async (req, res) => {
          ORDER BY f.followup_date DESC, f.id DESC`,
         { replacements: fuReplacements }
       );
-      data = rows.map((r, idx) => [
-        idx + 1,
-        r.followup_date ? String(r.followup_date).slice(0, 10) : '—',
-        r.company_name,
-        r.farmer_mobile || '—',
-        r.village || '—',
-        r.district || '—',
-        r.title || '—',
-        r.salesperson_name,
-        r.completed_by_name || (r.status === 'completed' ? r.salesperson_name : '—'),
-        (r.priority || 'medium').toUpperCase(),
-        (r.status || 'pending').toUpperCase(),
-        r.completion_notes || r.remarks || '—'
-      ]);
+      const toDateStr = (val) => {
+        if (!val) return '';
+        if (val instanceof Date) {
+          if (Number.isNaN(val.getTime())) return '';
+          const y = val.getFullYear();
+          const m = String(val.getMonth() + 1).padStart(2, '0');
+          const d = String(val.getDate()).padStart(2, '0');
+          return `${y}-${m}-${d}`;
+        }
+        const s = String(val).trim();
+        const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+        return s.slice(0, 10);
+      };
+
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Follow-Ups');
+      const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+        right: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+      };
+
+      // Summary counts
+      let completedCount = 0;
+      let pendingCount = 0;
+      let overdueCount = 0;
+      rows.forEach(r => {
+        const st = String(r.status || '').toLowerCase();
+        if (st === 'completed') completedCount += 1;
+        else if (st === 'overdue') overdueCount += 1;
+        else pendingCount += 1;
+      });
+
+      // Row 1: Title banner
+      ws.addRow(new Array(headers.length).fill(''));
+      ws.mergeCells(1, 1, 1, headers.length);
+      const titleCell = ws.getCell(1, 1);
+      titleCell.value = 'Follow-Ups Report';
+      titleCell.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 28;
+
+      // Row 2: Summary bar
+      const summaryText = `Total: ${rows.length}   |   Completed: ${completedCount}   |   Pending: ${pendingCount}   |   Overdue: ${overdueCount}` +
+        (from_date || to_date ? `   |   Date Range: ${from_date || 'Start'} to ${to_date || 'Present'}` : '');
+      ws.addRow(new Array(headers.length).fill(''));
+      ws.mergeCells(2, 1, 2, headers.length);
+      const summaryCell = ws.getCell(2, 1);
+      summaryCell.value = summaryText;
+      summaryCell.font = { bold: true, size: 10, color: { argb: 'FF334155' } };
+      summaryCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      summaryCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 20;
+
+      // Row 3: Column headers
+      const headerRow = ws.addRow(headers);
+      headerRow.height = 26;
+      for (let c = 1; c <= headers.length; c += 1) {
+        const cell = headerRow.getCell(c);
+        cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = thinBorder;
+      }
+
+      // Data rows
+      rows.forEach((r, idx) => {
+        const statusUpper = String(r.status || 'pending').toUpperCase();
+        const priorityUpper = String(r.priority || 'medium').toUpperCase();
+        const dataRow = ws.addRow([
+          idx + 1,
+          toDateStr(r.followup_date) || '—',
+          r.company_name,
+          r.farmer_mobile || '—',
+          r.village || '—',
+          r.district || '—',
+          r.title || '—',
+          r.salesperson_name,
+          r.completed_by_name || (String(r.status || '').toLowerCase() === 'completed' ? r.salesperson_name : '—'),
+          priorityUpper,
+          statusUpper,
+          r.completion_notes || r.remarks || '—',
+        ]);
+        const isEven = idx % 2 === 1;
+        for (let c = 1; c <= headers.length; c += 1) {
+          const cell = dataRow.getCell(c);
+          cell.border = thinBorder;
+          cell.font = { size: 10, color: { argb: 'FF1E293B' } };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: [1, 2, 4, 10, 11].includes(c) ? 'center' : 'left',
+            wrapText: c === 7 || c === 12,
+          };
+          if (isEven) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+          }
+          if (c === 11) {
+            if (statusUpper === 'COMPLETED') {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+              cell.font = { bold: true, size: 10, color: { argb: 'FF166534' } };
+            } else if (statusUpper === 'OVERDUE') {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+              cell.font = { bold: true, size: 10, color: { argb: 'FF991B1B' } };
+            } else {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+              cell.font = { bold: true, size: 10, color: { argb: 'FF92400E' } };
+            }
+          }
+        }
+      });
+
+      const widths = [8, 13, 24, 14, 15, 15, 24, 20, 20, 12, 13, 30];
+      widths.forEach((w, idx) => {
+        ws.getColumn(idx + 1).width = w;
+      });
+      ws.views = [{ state: 'frozen', ySplit: 3 }];
+      ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: headers.length } };
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename=${filename}`);
+      await wb.xlsx.write(res);
+      return res.end();
     }
 
     const wb = new ExcelJS.Workbook();

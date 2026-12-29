@@ -321,10 +321,20 @@ export default function VisitForm() {
     return rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
   }, [selectedTank]);
 
-  // Auto-calculate Sampling Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
+  // Auto-calculate Cumulative Feed (as per chart) = chart value * seed (lakhs),
+  // Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
   useEffect(() => {
     if (!showSampling) return;
     const abwVal = parseFloat(samplingDetails.present_abw);
+
+    const baseChartFeed = samplingDetails.present_abw ? getCumulativeFeedFromChart(samplingDetails.present_abw) : '';
+    const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
+    const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
+    const chartFeedVal = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+      ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal)
+      : null;
+    const nextChartFeed = chartFeedVal !== null ? chartFeedVal.toFixed(2) : '';
+
     const biomassVal = (!Number.isNaN(abwVal) && abwVal > 0 && totalSeedCount)
       ? (abwVal * totalSeedCount) / 1000
       : null;
@@ -335,13 +345,13 @@ export default function VisitForm() {
       ? (feedVal / biomassVal).toFixed(2)
       : '';
 
-    const chartFeedVal = parseFloat(samplingDetails.cumulative_feed_chart);
-    const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && !Number.isNaN(chartFeedVal) && chartFeedVal > 0)
+    const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && chartFeedVal !== null && chartFeedVal > 0)
       ? String(Math.round((feedVal / chartFeedVal) * 100))
       : '';
 
     setSamplingDetails(prev => {
       if (
+        prev.cumulative_feed_chart === nextChartFeed &&
         prev.biomass === nextBiomass &&
         prev.estimated_fcr === nextFcr &&
         prev.estimated_survival_pct === nextSurvivalPct
@@ -350,12 +360,13 @@ export default function VisitForm() {
       }
       return {
         ...prev,
+        cumulative_feed_chart: nextChartFeed,
         biomass: nextBiomass,
         estimated_fcr: nextFcr,
         estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.cumulative_feed_chart, totalSeedCount]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -692,21 +703,25 @@ export default function VisitForm() {
       ? String(finalHarvest.count)
       : '—';
 
-    // Survival rate
+    // Harvested seed: Total Biomass * Total Count
+    const countVal = parseFloat(finalHarvest.count);
+    const harvestedSeedVal = (totalBiomassVal > 0 && !isNaN(countVal) && countVal > 0)
+      ? Math.round(totalBiomassVal * countVal)
+      : null;
+
+    // Survival rate: ((Total Biomass * Total Count) / Seed Stocked) * 100
     let survivalPct = '—';
     const seedQtyLakhs = parseFloat(feedingDetails.seed_quantity);
-    if (!isNaN(seedQtyLakhs) && seedQtyLakhs > 0 && finalHarvest.count && finalBiomass > 0) {
-      const totalSeedPieces = seedQtyLakhs * 100000;
-      const countVal = parseFloat(finalHarvest.count);
-      if (countVal > 0) {
-        const finalPieces = finalBiomass * countVal;
-        survivalPct = `${Math.min(100, (finalPieces / totalSeedPieces) * 100).toFixed(1)}%`;
-      }
+    if (!isNaN(seedQtyLakhs) && seedQtyLakhs > 0 && harvestedSeedVal !== null) {
+      const totalSeedPieces = seedQtyLakhs < 1000 ? seedQtyLakhs * 100000 : seedQtyLakhs;
+      const survivalVal = (harvestedSeedVal / totalSeedPieces) * 100;
+      survivalPct = `${survivalVal.toFixed(1)}%`;
     }
 
     return {
       fcr: finalFcr,
       totalCount: finalCount,
+      harvestedSeed: harvestedSeedVal !== null ? harvestedSeedVal.toLocaleString() : '—',
       avgBiomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
       totalBiomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
       total_biomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
@@ -1635,7 +1650,8 @@ export default function VisitForm() {
                   <div>Total Feed: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.totalFeed}</span></div>
                   <div>FCR: <span className="font-semibold text-emerald-700 font-mono font-bold">{harvestDerived.fcr}</span></div>
                   <div>Total Count: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.totalCount}</span></div>
-                  <div>Survival: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.survival}</span></div>
+                  <div>Harvested Seed: <span className="font-semibold text-indigo-700 font-mono">{harvestDerived.harvestedSeed}</span></div>
+                  <div>Survival: <span className={`font-semibold font-mono ${parseFloat(harvestDerived.survival) > 100 ? 'text-red-600' : 'text-gray-900'}`}>{harvestDerived.survival}</span>{parseFloat(harvestDerived.survival) > 100 && <span className="ml-1 inline-block w-2 h-2 rounded-full bg-red-600 align-middle" title="Survival exceeds 100%" />}</div>
                 </div>
               </div>
             </div>
@@ -1658,7 +1674,12 @@ export default function VisitForm() {
                       const rawCount = e.target.value;
                       const countVal = parseFloat(rawCount);
                       const nextAbw = !Number.isNaN(countVal) && countVal > 0 ? (1000 / countVal).toFixed(2) : '';
-                      const nextChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
+                      const baseChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
+                      const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
+                      const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
+                      const nextChartFeed = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+                        ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal).toFixed(2)
+                        : '';
                       setSamplingDetails(p => ({
                         ...p,
                         count: rawCount,
