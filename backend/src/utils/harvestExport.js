@@ -7,7 +7,7 @@ const THIN_BORDER = {
   right: { style: 'thin', color: { argb: 'FFBFBFBF' } },
 };
 
-const HARVEST_HEADERS = [
+const BASE_HEADERS = [
   'S. No',
   'ASM/RM',
   'Farmer Name and Details',
@@ -22,28 +22,20 @@ const HARVEST_HEADERS = [
   'Date of Stocking ',
   'No. of Seed Stocked (Laksh)',
   'Stocking density (Pcs/sqm)',
-  'Date of Partial Harvest',
-  'DOC at Partial Harvest',
-  'Count of Partial Harvest',
-  'Quantity  of Partial Harvest (Kgs)',
-  'Partial Harvestd Seed',
-  'Date of Final Harvest ',
-  'DOC at Final Harvest',
-  'Count Final  Harvest',
-  'Quantity at Final Harvest (Kgs)',
-  'Final Harvestd Seed',
-  'Total Quantity Harvested (Kgs)',
-  'Cumulative Feed Consumption (Kgs)',
-  ' FCR',
-  'Total No. Harvested',
-  'Survival (%)',
-  'Soil Type',
-  'Remarks',
 ];
 
-const GREEN_HEADER_COLS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 22, 23, 26]);
-const DARK_GREEN_HEADER_COLS = new Set([15, 17, 18, 30, 31]);
-const YELLOW_COLS = new Set([14, 16, 19, 21, 24, 25, 27, 28, 29]);
+const PARTIAL_GROUP_COLORS = ['FF4685D2', 'FF2E75B6', 'FF1F4E79', 'FF3B82F6', 'FF2563EB'];
+
+const colToLetter = (col) => {
+  let num = col;
+  let letter = '';
+  while (num > 0) {
+    const rem = (num - 1) % 26;
+    letter = String.fromCharCode(65 + rem) + letter;
+    num = Math.floor((num - 1) / 26);
+  }
+  return letter;
+};
 
 const toExcelDate = (val) => {
   if (!val) return null;
@@ -77,70 +69,11 @@ const safeParseJson = (val) => {
 };
 
 /**
- * Adds a formatted 'Harvest Data' worksheet matching the provided Excel template
- * (merged title & group headers, color coding, borders, date formats, and live Excel formulas).
+ * Adds a formatted 'Harvest Data' worksheet matching the provided Excel template.
+ * Dynamically creates N "Partial Harvest" column groups (min 1) so all partial harvests
+ * for a pond are shown alongside Final Harvest and combined Total Material formulas.
  */
 const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
-  const ws = wb.addWorksheet('Harvest Data');
-
-  // Row 1 & Row 2: Merged title banner M1:Y2
-  ws.addRow(new Array(31).fill(''));
-  ws.addRow(new Array(31).fill(''));
-  ws.mergeCells('M1:Y2');
-  const titleCell = ws.getCell('M1');
-  titleCell.value = 'Harvesting Data Sheet';
-  titleCell.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
-  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE36B09' } };
-  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 22;
-  ws.getRow(2).height = 22;
-
-  // Row 3: Group headers O3:S3, T3:X3, Y3:AC3
-  ws.addRow(new Array(31).fill(''));
-  ws.mergeCells('O3:S3');
-  const partialGroup = ws.getCell('O3');
-  partialGroup.value = 'Partial Harvest';
-  partialGroup.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-  partialGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4685D2' } };
-  partialGroup.alignment = { horizontal: 'center', vertical: 'middle' };
-
-  ws.mergeCells('T3:X3');
-  const finalGroup = ws.getCell('T3');
-  finalGroup.value = 'Final Harvest';
-  finalGroup.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-  finalGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF963734' } };
-  finalGroup.alignment = { horizontal: 'center', vertical: 'middle' };
-
-  ws.mergeCells('Y3:AC3');
-  const totalGroup = ws.getCell('Y3');
-  totalGroup.value = 'Total Material';
-  totalGroup.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-  totalGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF262626' } };
-  totalGroup.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(3).height = 22;
-
-  for (let c = 15; c <= 29; c += 1) {
-    ws.getCell(3, c).border = THIN_BORDER;
-  }
-
-  // Row 4: Column headers A4:AE4
-  const headerRow = ws.addRow(HARVEST_HEADERS);
-  headerRow.height = 42;
-  for (let c = 1; c <= HARVEST_HEADERS.length; c += 1) {
-    const cell = headerRow.getCell(c);
-    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    cell.border = THIN_BORDER;
-
-    if (YELLOW_COLS.has(c)) {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
-    } else if (DARK_GREEN_HEADER_COLS.has(c)) {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00B050' } };
-    } else if (GREEN_HEADER_COLS.has(c)) {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00DA63' } };
-    }
-  }
-
   // Query harvest visits matching filters
   const [rows] = await sequelize.query(
     `SELECT v.id as visit_id, v.visit_date, v.tank_number, v.tank_id, v.harvest_details,
@@ -167,52 +100,226 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
        AND v.harvest_details != ''
        AND v.harvest_details != '{}'
        AND v.harvest_details != 'null'
-     ORDER BY v.visit_date DESC, v.id DESC`,
+     ORDER BY v.visit_date ASC, v.id ASC`,
     { replacements }
   );
 
-  // Group visits by unique pond/tank per client so partial & final harvest sit on one row
+  // Group visits by unique pond/tank per client so ALL partial harvests + final harvest sit on one row
   const pondMap = new Map();
   for (const r of rows) {
     const pondKey = `${r.client_id}_${r.pond_id || r.tank_number || r.visit_id}`;
     if (!pondMap.has(pondKey)) {
-      pondMap.set(pondKey, { rep: r, visits: [] });
+      pondMap.set(pondKey, { rep: r, visits: [], partialHarvests: [], finalHarvest: null });
     }
-    pondMap.get(pondKey).visits.push(r);
+    const entry = pondMap.get(pondKey);
+    entry.visits.push(r);
+    // Keep latest rep for pond metadata
+    entry.rep = r;
   }
 
-  let serialNo = 1;
-  for (const [, item] of pondMap.entries()) {
-    const r = item.rep;
-    let partialHarvest = null;
-    let finalHarvest = null;
-
-    for (const v of item.visits) {
+  let maxPartials = 1;
+  for (const [, entry] of pondMap.entries()) {
+    for (const v of entry.visits) {
       const hd = safeParseJson(v.harvest_details);
-      if (hd && typeof hd === 'object') {
-        if (!finalHarvest && hd.final_harvest && typeof hd.final_harvest === 'object') {
-          const hasFinal = Object.values(hd.final_harvest).some(
-            (val) => val !== null && val !== undefined && val !== ''
-          );
-          if (hasFinal) {
-            finalHarvest = {
-              ...hd.final_harvest,
-              date: hd.final_harvest.date || v.visit_date,
-              derived: hd.derived || {},
-            };
-          }
+      const fd = safeParseJson(v.feeding_details);
+      if (!hd || typeof hd !== 'object') continue;
+
+      if (hd.final_harvest && typeof hd.final_harvest === 'object') {
+        const hasFinal = Object.values(hd.final_harvest).some(
+          (val) => val !== null && val !== undefined && String(val).trim() !== ''
+        );
+        if (hasFinal) {
+          entry.finalHarvest = {
+            ...hd.final_harvest,
+            date: hd.final_harvest.date || v.visit_date,
+            visit_id: v.id || v.visit_id,
+            derived: hd.derived || {},
+            visit_feed: fd?.cumulative_feed || fd?.total_feed || hd.derived?.total_feed || hd.derived?.totalFeed || null,
+          };
         }
-        if (!partialHarvest) {
-          const partials = Array.isArray(hd.partial_harvests)
-            ? hd.partial_harvests
-            : (hd.partial_harvest ? [hd.partial_harvest] : []);
-          if (partials.length > 0) {
-            partialHarvest = { ...partials[0], date: partials[0].date || v.visit_date };
-          }
-        }
+      }
+
+      const partials = Array.isArray(hd.partial_harvests)
+        ? hd.partial_harvests
+        : (hd.partial_harvest && typeof hd.partial_harvest === 'object' ? [hd.partial_harvest] : []);
+      for (const p of partials) {
+        if (!p || typeof p !== 'object') continue;
+        const hasPData = Object.values(p).some(
+          (val) => val !== null && val !== undefined && String(val).trim() !== ''
+        );
+        if (!hasPData) continue;
+        entry.partialHarvests.push({
+          ...p,
+          date: p.date || v.visit_date,
+          visit_id: v.visit_id,
+          visit_feed: fd?.cumulative_feed || fd?.total_feed || hd.derived?.total_feed || null,
+        });
       }
     }
 
+    // Sort partial harvests chronologically
+    entry.partialHarvests.sort((a, b) => {
+      const da = toExcelDate(a.date)?.getTime() || 0;
+      const db = toExcelDate(b.date)?.getTime() || 0;
+      if (da !== db) return da - db;
+      return (Number(a.harvest_no) || 0) - (Number(b.harvest_no) || 0);
+    });
+
+    if (entry.partialHarvests.length > maxPartials) {
+      maxPartials = entry.partialHarvests.length;
+    }
+  }
+
+  // Build dynamic header list & column index sets
+  const headers = [...BASE_HEADERS];
+  const greenHeaderCols = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  const darkGreenHeaderCols = new Set();
+  const yellowCols = new Set([14]);
+  const dateCols = new Set([12]);
+  const intCols = new Set([14]);
+  const decimal2Cols = new Set();
+
+  const partialGroupStarts = [];
+  for (let i = 0; i < maxPartials; i += 1) {
+    const startCol = headers.length + 1;
+    partialGroupStarts.push(startCol);
+    const suffix = maxPartials > 1 ? ` ${i + 1}` : '';
+    headers.push(
+      `Date of Partial Harvest${suffix}`,
+      `DOC at Partial Harvest${suffix}`,
+      `Count of Partial Harvest${suffix}`,
+      `Quantity  of Partial Harvest${suffix} (Kgs)`,
+      `Partial Harvestd Seed${suffix}`
+    );
+    dateCols.add(startCol);
+    darkGreenHeaderCols.add(startCol);
+    yellowCols.add(startCol + 1);
+    intCols.add(startCol + 1);
+    darkGreenHeaderCols.add(startCol + 2);
+    darkGreenHeaderCols.add(startCol + 3);
+    yellowCols.add(startCol + 4);
+    intCols.add(startCol + 4);
+  }
+
+  // Final Harvest group (5 cols)
+  const finalStartCol = headers.length + 1;
+  headers.push(
+    'Date of Final Harvest ',
+    'DOC at Final Harvest',
+    'Count Final  Harvest',
+    'Quantity at Final Harvest (Kgs)',
+    'Final Harvestd Seed'
+  );
+  dateCols.add(finalStartCol);
+  greenHeaderCols.add(finalStartCol);
+  yellowCols.add(finalStartCol + 1);
+  intCols.add(finalStartCol + 1);
+  greenHeaderCols.add(finalStartCol + 2);
+  greenHeaderCols.add(finalStartCol + 3);
+  yellowCols.add(finalStartCol + 4);
+  intCols.add(finalStartCol + 4);
+
+  // Total Material group (5 cols)
+  const totalStartCol = headers.length + 1;
+  headers.push(
+    'Total Quantity Harvested (Kgs)',
+    'Cumulative Feed Consumption (Kgs)',
+    ' FCR',
+    'Total No. Harvested',
+    'Survival (%)'
+  );
+  yellowCols.add(totalStartCol);
+  decimal2Cols.add(totalStartCol);
+  greenHeaderCols.add(totalStartCol + 1);
+  yellowCols.add(totalStartCol + 2);
+  decimal2Cols.add(totalStartCol + 2);
+  yellowCols.add(totalStartCol + 3);
+  intCols.add(totalStartCol + 3);
+  yellowCols.add(totalStartCol + 4);
+  intCols.add(totalStartCol + 4);
+
+  // Trailing columns: Soil Type, Remarks
+  const soilCol = headers.length + 1;
+  const remarksCol = headers.length + 2;
+  headers.push('Soil Type', 'Remarks');
+  darkGreenHeaderCols.add(soilCol);
+  darkGreenHeaderCols.add(remarksCol);
+
+  const totalCols = headers.length;
+  const ws = wb.addWorksheet('Harvest Data');
+
+  // Row 1 & Row 2: Merged title banner M1:<TotalEnd>2
+  ws.addRow(new Array(totalCols).fill(''));
+  ws.addRow(new Array(totalCols).fill(''));
+  const titleEndCol = totalStartCol + 4;
+  ws.mergeCells(`M1:${colToLetter(titleEndCol)}2`);
+  const titleCell = ws.getCell('M1');
+  titleCell.value = 'Harvesting Data Sheet';
+  titleCell.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE36B09' } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 22;
+  ws.getRow(2).height = 22;
+
+  // Row 3: Group headers (Partial Harvest 1..n, Final Harvest, Total Material)
+  ws.addRow(new Array(totalCols).fill(''));
+  for (let i = 0; i < partialGroupStarts.length; i += 1) {
+    const startCol = partialGroupStarts[i];
+    const endCol = startCol + 4;
+    ws.mergeCells(`${colToLetter(startCol)}3:${colToLetter(endCol)}3`);
+    const cell = ws.getCell(3, startCol);
+    cell.value = maxPartials > 1 ? `Partial Harvest ${i + 1}` : 'Partial Harvest';
+    cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: PARTIAL_GROUP_COLORS[i % PARTIAL_GROUP_COLORS.length] },
+    };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  }
+
+  ws.mergeCells(`${colToLetter(finalStartCol)}3:${colToLetter(finalStartCol + 4)}3`);
+  const finalGroup = ws.getCell(3, finalStartCol);
+  finalGroup.value = 'Final Harvest';
+  finalGroup.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+  finalGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF963734' } };
+  finalGroup.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  ws.mergeCells(`${colToLetter(totalStartCol)}3:${colToLetter(totalStartCol + 4)}3`);
+  const totalGroup = ws.getCell(3, totalStartCol);
+  totalGroup.value = 'Total Material';
+  totalGroup.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+  totalGroup.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF262626' } };
+  totalGroup.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(3).height = 22;
+
+  for (let c = partialGroupStarts[0]; c <= totalStartCol + 4; c += 1) {
+    ws.getCell(3, c).border = THIN_BORDER;
+  }
+
+  // Row 4: Column headers
+  const headerRow = ws.addRow(headers);
+  headerRow.height = 42;
+  for (let c = 1; c <= totalCols; c += 1) {
+    const cell = headerRow.getCell(c);
+    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = THIN_BORDER;
+
+    if (yellowCols.has(c)) {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+    } else if (darkGreenHeaderCols.has(c)) {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00B050' } };
+    } else if (greenHeaderCols.has(c)) {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00DA63' } };
+    }
+  }
+
+  // Data rows starting at row 5
+  let serialNo = 1;
+  for (const [, entry] of pondMap.entries()) {
+    const r = entry.rep;
+    const finalHarvest = entry.finalHarvest;
     const excelRowIdx = 4 + serialNo;
 
     // Pond & stocking calculations
@@ -227,68 +334,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     const densityVal = seedStocked > 0 && areaAcres > 0 ? Math.round(seedStocked / (areaAcres * 4000)) : 0;
     const stockingDate = toExcelDate(r.seed_date);
 
-    // Partial harvest values
-    const partialDate = toExcelDate(partialHarvest?.date);
-    const partialDocVal = partialDate && stockingDate
-      ? diffDaysUtc(partialDate, stockingDate)
-      : (parseFloat(partialHarvest?.doc) || 0);
-    const partialCount = parseFloat(partialHarvest?.count) || 0;
-    const partialQty = parseFloat(partialHarvest?.harvested_quantity || partialHarvest?.harvested_biomass || partialHarvest?.biomass || 0) || 0;
-    const partialSeedVal = partialQty > 0 && partialCount > 0 ? Math.round(partialQty * partialCount) : 0;
-
-    // Final harvest values
-    const finalDate = toExcelDate(finalHarvest?.date);
-    const finalDocVal = finalDate && stockingDate
-      ? diffDaysUtc(finalDate, stockingDate)
-      : (parseFloat(finalHarvest?.doc) || 0);
-    const finalCount = parseFloat(finalHarvest?.count) || 0;
-    const finalQty = parseFloat(finalHarvest?.harvested_quantity || finalHarvest?.total_biomass || finalHarvest?.harvested_biomass || 0) || 0;
-    const finalSeedVal = finalQty > 0 && finalCount > 0 ? Math.round(finalQty * finalCount) : 0;
-
-    // Total material values
-    const totalQtyVal = partialQty + finalQty;
-    const cumFeedVal = parseFloat(
-      finalHarvest?.derived?.totalFeed ||
-      finalHarvest?.derived?.total_feed ||
-      finalHarvest?.total_feed ||
-      0
-    ) || 0;
-    const rawFcr =
-      finalHarvest?.fcr ??
-      finalHarvest?.derived?.fcr ??
-      r.pond_fcr ??
-      '';
-    const fcrEntry = (
-      rawFcr !== '' &&
-      rawFcr !== null &&
-      rawFcr !== undefined &&
-      String(rawFcr).trim() !== '—' &&
-      Number.isFinite(parseFloat(rawFcr))
-    )
-      ? Number(parseFloat(rawFcr).toFixed(2))
-      : '';
-    const totalNoHarvestedVal = partialSeedVal + finalSeedVal;
-    const rawSurvival =
-      finalHarvest?.survival_rate ??
-      finalHarvest?.survival ??
-      finalHarvest?.derived?.survival_percentage ??
-      finalHarvest?.derived?.survival ??
-      '';
-    const cleanedSurvival = rawSurvival !== '' && rawSurvival !== null && rawSurvival !== undefined
-      ? String(rawSurvival).replace(/%/g, '').trim()
-      : '';
-    const survivalEntry = (
-      cleanedSurvival !== '' &&
-      cleanedSurvival !== '—' &&
-      Number.isFinite(parseFloat(cleanedSurvival))
-    )
-      ? Number(parseFloat(cleanedSurvival).toFixed(2))
-      : '';
-
-    const soilType = r.soil_type || '';
-    const remarks = finalHarvest?.remarks || partialHarvest?.remarks || r.visit_remarks || r.pond_remarks || '';
-
-    const dataRow = ws.addRow([
+    const rowValues = [
       serialNo,
       r.manager_name || r.salesperson_name || '',
       r.company_name || r.contact_person || '',
@@ -303,45 +349,141 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       stockingDate || '',
       seedStocked || '',
       { formula: `IFERROR(M${excelRowIdx}/(4000*K${excelRowIdx}),0)`, result: densityVal },
-      partialDate || '',
-      { formula: `IFERROR((O${excelRowIdx}-L${excelRowIdx}),0)`, result: partialDocVal },
-      partialCount || '',
-      partialQty || '',
-      { formula: `IFERROR((Q${excelRowIdx}*R${excelRowIdx}),0)`, result: partialSeedVal },
+    ];
+
+    // Partial harvest cells (n groups)
+    let partialQtySum = 0;
+    let partialSeedSum = 0;
+    const countedPartialFeedVisitIds = new Set();
+    let partialFeedSum = 0;
+    const qtyFormulaRefs = [];
+    const seedFormulaRefs = [];
+
+    for (let i = 0; i < maxPartials; i += 1) {
+      const startCol = partialGroupStarts[i];
+      const p = entry.partialHarvests[i] || null;
+      const pDate = toExcelDate(p?.date);
+      const pDocVal = pDate && stockingDate
+        ? diffDaysUtc(pDate, stockingDate)
+        : (parseFloat(p?.doc) || 0);
+      const pCount = parseFloat(p?.count) || 0;
+      const pQty = parseFloat(p?.harvested_quantity || p?.harvested_biomass || p?.biomass || 0) || 0;
+      const pSeedVal = pQty > 0 && pCount > 0 ? Math.round(pQty * pCount) : 0;
+
+      partialQtySum += pQty;
+      partialSeedSum += pSeedVal;
+
+      if (p) {
+        const directFeed = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
+        if (directFeed > 0) {
+          partialFeedSum += directFeed;
+        } else if (
+          p.visit_id &&
+          String(p.visit_id) !== String(finalHarvest?.visit_id || '') &&
+          !countedPartialFeedVisitIds.has(String(p.visit_id))
+        ) {
+          const vf = parseFloat(p.visit_feed || 0) || 0;
+          if (vf > 0) {
+            countedPartialFeedVisitIds.add(String(p.visit_id));
+            partialFeedSum += vf;
+          }
+        }
+      }
+
+      const dCol = colToLetter(startCol);
+      const cCol = colToLetter(startCol + 2);
+      const qCol = colToLetter(startCol + 3);
+      const sCol = colToLetter(startCol + 4);
+      qtyFormulaRefs.push(`${qCol}${excelRowIdx}`);
+      seedFormulaRefs.push(`${sCol}${excelRowIdx}`);
+
+      rowValues.push(
+        pDate || '',
+        { formula: `IFERROR((${dCol}${excelRowIdx}-L${excelRowIdx}),0)`, result: pDocVal },
+        pCount || '',
+        pQty || '',
+        { formula: `IFERROR((${cCol}${excelRowIdx}*${qCol}${excelRowIdx}),0)`, result: pSeedVal }
+      );
+    }
+
+    // Final harvest cells (prefer harvested_biomass/harvested_quantity over combined total_biomass)
+    const finalDate = toExcelDate(finalHarvest?.date);
+    const finalDocVal = finalDate && stockingDate
+      ? diffDaysUtc(finalDate, stockingDate)
+      : (parseFloat(finalHarvest?.doc) || 0);
+    const finalCount = parseFloat(finalHarvest?.count) || 0;
+    const finalQty = parseFloat(finalHarvest?.harvested_biomass || finalHarvest?.harvested_quantity || finalHarvest?.total_biomass || 0) || 0;
+    const finalSeedVal = finalQty > 0 && finalCount > 0 ? Math.round(finalQty * finalCount) : 0;
+
+    const fDateCol = colToLetter(finalStartCol);
+    const fCountCol = colToLetter(finalStartCol + 2);
+    const fQtyCol = colToLetter(finalStartCol + 3);
+    const fSeedCol = colToLetter(finalStartCol + 4);
+    qtyFormulaRefs.push(`${fQtyCol}${excelRowIdx}`);
+    seedFormulaRefs.push(`${fSeedCol}${excelRowIdx}`);
+
+    rowValues.push(
       finalDate || '',
-      { formula: `IFERROR((T${excelRowIdx}-L${excelRowIdx}),0)`, result: finalDocVal },
+      { formula: `IFERROR((${fDateCol}${excelRowIdx}-L${excelRowIdx}),0)`, result: finalDocVal },
       finalCount || '',
       finalQty || '',
-      { formula: `IFERROR((W${excelRowIdx}*V${excelRowIdx}),0)`, result: finalSeedVal },
-      { formula: `IFERROR((R${excelRowIdx}+W${excelRowIdx}),0)`, result: totalQtyVal },
-      cumFeedVal || '',
-      fcrEntry,
-      { formula: `IFERROR((X${excelRowIdx}+S${excelRowIdx}),0)`, result: totalNoHarvestedVal },
-      survivalEntry,
-      soilType,
-      remarks,
-    ]);
+      { formula: `IFERROR((${fQtyCol}${excelRowIdx}*${fCountCol}${excelRowIdx}),0)`, result: finalSeedVal }
+    );
 
-    // Number & date formats matching template
-    if (stockingDate) dataRow.getCell(12).numFmt = 'm/d/yyyy';
-    if (partialDate) dataRow.getCell(15).numFmt = 'm/d/yyyy';
-    if (finalDate) dataRow.getCell(20).numFmt = 'm/d/yyyy';
-    dataRow.getCell(14).numFmt = '0';
-    dataRow.getCell(16).numFmt = '0';
-    dataRow.getCell(19).numFmt = '0';
-    dataRow.getCell(21).numFmt = '0';
-    dataRow.getCell(24).numFmt = '0';
-    dataRow.getCell(25).numFmt = '0.00';
-    dataRow.getCell(27).numFmt = '0.00';
-    dataRow.getCell(28).numFmt = '0';
-    dataRow.getCell(29).numFmt = '0.##';
+    // Total Material cells (sum of all partial harvests + final harvest)
+    const totalQtyVal = partialQtySum + finalQty;
+    const rawFinalFeed = finalHarvest?.total_feed
+      || finalHarvest?.feed
+      || finalHarvest?.cumulative_feed
+      || finalHarvest?.visit_feed
+      || 0;
+    const finalFeedVal = parseFloat(String(rawFinalFeed).replace(/kg/i, '').trim()) || 0;
+    const cumFeedVal = partialFeedSum + finalFeedVal;
+    const fcrVal = cumFeedVal > 0 && totalQtyVal > 0
+      ? Number((cumFeedVal / totalQtyVal).toFixed(4))
+      : (parseFloat(r.pond_fcr) || 0);
+    const totalNoHarvestedVal = partialSeedSum + finalSeedVal;
+    const survivalVal = totalNoHarvestedVal > 0 && seedStocked > 0
+      ? Number(((totalNoHarvestedVal / seedStocked) * 100).toFixed(1))
+      : 0;
+
+    const tQtyCol = colToLetter(totalStartCol);
+    const tFeedCol = colToLetter(totalStartCol + 1);
+    const tSeedCol = colToLetter(totalStartCol + 3);
+
+    rowValues.push(
+      { formula: `IFERROR((${qtyFormulaRefs.join('+')}),0)`, result: totalQtyVal },
+      cumFeedVal || '',
+      { formula: `IFERROR((${tFeedCol}${excelRowIdx}/${tQtyCol}${excelRowIdx}),0)`, result: fcrVal },
+      { formula: `IFERROR((${seedFormulaRefs.join('+')}),0)`, result: totalNoHarvestedVal },
+      { formula: `IFERROR(((${tSeedCol}${excelRowIdx}/M${excelRowIdx})*100),0)`, result: survivalVal }
+    );
+
+    const soilType = r.soil_type || '';
+    const remarks = finalHarvest?.remarks || entry.partialHarvests[entry.partialHarvests.length - 1]?.remarks || r.visit_remarks || r.pond_remarks || '';
+    rowValues.push(soilType, remarks);
+
+    const dataRow = ws.addRow(rowValues);
+
+    // Number & date formats
+    dateCols.forEach((c) => {
+      if (dataRow.getCell(c).value) dataRow.getCell(c).numFmt = 'm/d/yyyy';
+    });
+    intCols.forEach((c) => {
+      dataRow.getCell(c).numFmt = '0';
+    });
+    decimal2Cols.forEach((c) => {
+      dataRow.getCell(c).numFmt = '0.00';
+    });
+    // Survival (%) with 1 decimal place
+    dataRow.getCell(totalStartCol + 4).numFmt = '0.0';
 
     // Borders & yellow formula column fills
-    for (let c = 1; c <= HARVEST_HEADERS.length; c += 1) {
+    for (let c = 1; c <= totalCols; c += 1) {
       const cell = dataRow.getCell(c);
       cell.border = THIN_BORDER;
-      cell.alignment = { vertical: 'middle', horizontal: c === 3 || c === 31 ? 'left' : 'center' };
-      if (YELLOW_COLS.has(c)) {
+      cell.alignment = { vertical: 'middle', horizontal: c === 3 || c === remarksCol ? 'left' : 'center' };
+      if (yellowCols.has(c)) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
       }
     }
@@ -350,11 +492,13 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
   }
 
   // Column widths
-  const widths = [
-    8, 18, 26, 14, 15, 15, 14, 16, 10, 10,
-    14, 14, 16, 16, 15, 14, 14, 16, 15, 15,
-    14, 14, 16, 15, 16, 18, 10, 15, 12, 12, 22,
-  ];
+  const baseWidths = [8, 18, 26, 14, 15, 15, 14, 16, 10, 10, 14, 14, 16, 16];
+  const groupWidths = [15, 14, 14, 16, 15];
+  const widths = [...baseWidths];
+  for (let i = 0; i < maxPartials; i += 1) widths.push(...groupWidths);
+  widths.push(...groupWidths); // Final Harvest
+  widths.push(16, 18, 10, 15, 12); // Total Material
+  widths.push(12, 22); // Soil Type, Remarks
   widths.forEach((w, idx) => {
     ws.getColumn(idx + 1).width = w;
   });
