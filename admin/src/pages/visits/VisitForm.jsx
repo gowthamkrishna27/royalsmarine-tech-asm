@@ -133,6 +133,7 @@ export default function VisitForm() {
   });
 
   const clientId = watch('client_id');
+  const tankNumber = watch('tank_number');
   const visitDate = watch('visit_date');
   const meetingType = watch('meeting_type') || 'casual';
 
@@ -149,7 +150,7 @@ export default function VisitForm() {
   // Load clients
   const { data: clients } = useQuery({
     queryKey: ['clients-list'],
-    queryFn: () => clientApi.list({ limit: 200, status: 'active' }).then(r => r.data.data),
+    queryFn: () => clientApi.list({ limit: 1000, status: 'active' }).then(r => r.data.data),
   });
 
   // Load selected client's full details (tanks)
@@ -170,7 +171,11 @@ export default function VisitForm() {
     if (existingVisit) {
       Object.entries(existingVisit).forEach(([k, v]) => {
         if (v !== null && k !== 'water_quality' && k !== 'feeding_details' && k !== 'medication_details' && k !== 'harvest_details' && k !== 'sampling_details') {
-          setValue(k, v);
+          if (k === 'client_id' || k === 'tank_number') {
+            setValue(k, String(v), { shouldValidate: true });
+          } else {
+            setValue(k, v);
+          }
         }
       });
       if (existingVisit.latitude && existingVisit.longitude) {
@@ -216,6 +221,22 @@ export default function VisitForm() {
       }
     }
   }, [existingVisit, setValue]);
+
+  // Ensure Farmer & Tank remain pre-selected when editing once async lists load
+  useEffect(() => {
+    if (!isEdit || !existingVisit) return;
+    if (existingVisit.client_id && String(clientId || '') !== String(existingVisit.client_id)) {
+      setValue('client_id', String(existingVisit.client_id), { shouldValidate: true });
+    }
+    if (existingVisit.tank_number && !tankNumber) {
+      setValue('tank_number', String(existingVisit.tank_number), { shouldValidate: true });
+    } else if (selectedClient?.ponds?.length && existingVisit.tank_id && !tankNumber) {
+      const matched = selectedClient.ponds.find(p => String(p.id) === String(existingVisit.tank_id));
+      if (matched) {
+        setValue('tank_number', String(matched.tank_number || matched.pond_name), { shouldValidate: true });
+      }
+    }
+  }, [isEdit, existingVisit, clients, selectedClient, setValue]);
 
   // Pre-fill farmer from URL query parameter (e.g. from Map 1-Tap Log Visit)
   const paramClientId = searchParams.get('clientId');
@@ -866,9 +887,19 @@ export default function VisitForm() {
               </div>
               <div>
                 <label className="label text-[11px] mb-1">Farmer <span className="text-red-500">*</span></label>
-                <select {...register('client_id', { required: 'Farmer required' })} className={`input text-xs py-1 ${errors.client_id ? 'input-error' : ''}`}>
+                <select
+                  {...register('client_id', { required: 'Farmer required' })}
+                  value={clientId ? String(clientId) : ''}
+                  onChange={(e) => setValue('client_id', e.target.value, { shouldDirty: true, shouldValidate: true })}
+                  className={`input text-xs py-1 ${errors.client_id ? 'input-error' : ''}`}
+                >
                   <option value="">Select farmer...</option>
-                  {clients?.map(c => <option key={c.id} value={c.id}>{c.company_name} — {c.city || c.area || ''}</option>)}
+                  {isEdit && existingVisit?.client_id && !clients?.some(c => String(c.id) === String(existingVisit.client_id)) && (
+                    <option value={String(existingVisit.client_id)}>
+                      {existingVisit.company_name || `Farmer #${existingVisit.client_id}`}
+                    </option>
+                  )}
+                  {clients?.map(c => <option key={c.id} value={String(c.id)}>{c.company_name} — {c.city || c.area || ''}</option>)}
                 </select>
                 {errors.client_id && <p className="form-error">{errors.client_id.message}</p>}
               </div>
@@ -876,6 +907,7 @@ export default function VisitForm() {
                 <label className="label text-[11px] mb-1">Tank / Pond <span className="text-red-500">*</span></label>
                 <select
                   {...register('tank_number', { required: 'Tank / Pond selection is required' })}
+                  value={tankNumber ? String(tankNumber) : ''}
                   onChange={(e) => handleTankSelection(e.target.value)}
                   disabled={!clientId}
                   className={`input text-xs py-1 ${errors.tank_number ? 'input-error' : ''}`}
@@ -889,8 +921,13 @@ export default function VisitForm() {
                           ? 'Select tank...'
                           : 'No tanks found for this farmer'}
                   </option>
+                  {isEdit && existingVisit?.tank_number && !selectedClient?.ponds?.some(p => String(p.tank_number || p.pond_name) === String(existingVisit.tank_number)) && (
+                    <option value={String(existingVisit.tank_number)}>
+                      {existingVisit.tank_number}
+                    </option>
+                  )}
                   {selectedClient?.ponds?.map(p => (
-                    <option key={p.id} value={p.tank_number || p.pond_name}>
+                    <option key={p.id} value={String(p.tank_number || p.pond_name)}>
                       {p.tank_number || p.pond_name}{p.area_acres ? ` (${p.area_acres} ac)` : ''}{p.location ? ` — ${p.location}` : ''}
                     </option>
                   ))}

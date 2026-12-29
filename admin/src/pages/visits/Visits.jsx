@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { visitApi } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { PageSpinner } from '../../components/common/Spinner';
 import Pagination from '../../components/common/Pagination';
 import Badge from '../../components/common/Badge';
@@ -16,6 +17,8 @@ const EXCLUDED_MEETING_TYPES = new Set(['cold_call', 'order_discussion']);
 const VISIT_MEETING_TYPES = MEETING_TYPES.filter((m) => !EXCLUDED_MEETING_TYPES.has(m.value));
 
 export default function Visits() {
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('super_admin', 'admin');
   const limit = useViewportPageSize({ headerOffset: 300, rowHeight: 44, mobileHeaderOffset: 340, mobileRowHeight: 92, min: 5, max: 20 });
   const [searchParams, setSearchParams] = useSearchParams();
   const initialFarmerId = searchParams.get('client_id') || searchParams.get('farmer_id') || '';
@@ -529,12 +532,22 @@ export default function Visits() {
                           </Badge>
                         </td>
                         <td>
-                          <Link
-                            to={`/visits/${v.id}`}
-                            className="text-blue-600 text-xs hover:underline"
-                          >
-                            View
-                          </Link>
+                          <div className="flex items-center gap-3">
+                            <Link
+                              to={`/visits/${v.id}`}
+                              className="text-blue-600 text-xs hover:underline"
+                            >
+                              View
+                            </Link>
+                            {isAdmin && (
+                              <Link
+                                to={`/visits/${v.id}/edit`}
+                                className="text-amber-600 text-xs hover:underline font-medium"
+                              >
+                                Edit
+                              </Link>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -564,12 +577,22 @@ export default function Visits() {
                           {v.visit_date} · {v.salesperson_name}
                         </p>
                       </div>
-                      <Link
-                        to={`/visits/${v.id}`}
-                        className="text-blue-600 text-xs hover:underline shrink-0"
-                      >
-                        View Details
-                      </Link>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <Link
+                          to={`/visits/${v.id}`}
+                          className="text-blue-600 text-xs hover:underline"
+                        >
+                          View Details
+                        </Link>
+                        {isAdmin && (
+                          <Link
+                            to={`/visits/${v.id}/edit`}
+                            className="text-amber-600 text-xs hover:underline font-medium"
+                          >
+                            Edit
+                          </Link>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <Badge color="blue">
