@@ -2399,11 +2399,13 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
     });
 
     let finalHarvest = null;
+    const allPartialHarvests = [];
     let latestFeeding = null;
     const recordedDocs = [];
 
     for (const v of parsedVisits) {
       const hd = v.harvest_details;
+      const fd = v.feeding_details;
       if (hd) {
         if (!finalHarvest && hd.final_harvest && typeof hd.final_harvest === 'object') {
           const hasFinalData = Object.values(hd.final_harvest).some(val => val !== null && val !== undefined && val !== '');
@@ -2411,12 +2413,32 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
             finalHarvest = {
               ...hd.final_harvest,
               fcr: hd.final_harvest.fcr || hd.derived?.fcr || '',
-              total_biomass: hd.final_harvest.harvested_biomass || hd.final_harvest.total_biomass || hd.derived?.total_biomass || '',
+              total_biomass: hd.final_harvest.harvested_biomass || hd.final_harvest.harvested_quantity || hd.final_harvest.total_biomass || hd.derived?.total_biomass || '',
               survival_rate: hd.final_harvest.survival_rate || hd.derived?.survival_percentage || '',
+              total_feed: hd.final_harvest.total_feed || hd.final_harvest.feed || hd.final_harvest.cumulative_feed || hd.derived?.total_feed || fd?.cumulative_feed || fd?.total_feed || '',
               date: hd.final_harvest.date || v.visit_date,
               visit_id: v.id,
             };
           }
+        }
+
+        const partialList = Array.isArray(hd.partial_harvests)
+          ? hd.partial_harvests
+          : (Array.isArray(hd)
+              ? hd
+              : (hd.partial_harvest && typeof hd.partial_harvest === 'object'
+                  ? [hd.partial_harvest]
+                  : (v.meeting_type === 'partial_harvest' ? [hd] : [])));
+        for (const p of partialList) {
+          if (!p || typeof p !== 'object') continue;
+          const hasPData = Object.values(p).some(val => val !== null && val !== undefined && String(val).trim() !== '');
+          if (!hasPData) continue;
+          allPartialHarvests.push({
+            ...p,
+            date: p.date || v.visit_date,
+            visit_id: v.id,
+            visit_feed: fd?.cumulative_feed || fd?.total_feed || hd.derived?.total_feed || null,
+          });
         }
       }
 
@@ -2458,22 +2480,69 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
       continue;
     }
 
+    // Compute combined Partial + Final metrics matching Harvested Tanks & Harvest Data export
+    const partialBiomassSum = allPartialHarvests.reduce(
+      (sum, p) => sum + (parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0),
+      0
+    );
+    const finalBiomassNum = parseFloat(finalHarvest?.harvested_biomass || finalHarvest?.harvested_quantity || finalHarvest?.total_biomass || 0) || 0;
+    const totalBiomassAll = partialBiomassSum + finalBiomassNum;
+
+    const countedPartialFeedVisitIds = new Set();
+    const partialFeedSum = allPartialHarvests.reduce((sum, p) => {
+      const directFeed = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
+      if (directFeed > 0) return sum + directFeed;
+      if (p.visit_id && String(p.visit_id) !== String(finalHarvest?.visit_id || '') && !countedPartialFeedVisitIds.has(String(p.visit_id))) {
+        const vf = parseFloat(String(p.visit_feed || 0).replace(/kg/i, '').trim()) || 0;
+        if (vf > 0) {
+          countedPartialFeedVisitIds.add(String(p.visit_id));
+          return sum + vf;
+        }
+      }
+      return sum;
+    }, 0);
+    const finalFeedNum = parseFloat(String(finalHarvest?.total_feed || 0).replace(/kg/i, '').trim()) || 0;
+    const totalFeedAll = partialFeedSum + finalFeedNum;
+
+    const combinedFcr = totalFeedAll > 0 && totalBiomassAll > 0
+      ? (totalFeedAll / totalBiomassAll).toFixed(2)
+      : (finalHarvest?.fcr || tank.fcr || latestFeeding?.fcr || null);
+
+    const partialHarvestedSeedSum = allPartialHarvests.reduce((sum, p) => {
+      const pBio = parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0;
+      const pCnt = parseFloat(p.count || 0) || 0;
+      return sum + (pBio > 0 && pCnt > 0 ? pBio * pCnt : 0);
+    }, 0);
+    const finalCountNum = parseFloat(finalHarvest?.count || 0) || 0;
+    const finalHarvestedSeed = finalBiomassNum > 0 && finalCountNum > 0 ? finalBiomassNum * finalCountNum : 0;
+    const totalHarvestedSeed = partialHarvestedSeedSum + finalHarvestedSeed;
+
+    const rawSeed = parseFloat(tank.stocking_quantity_lakhs);
+    const seedStocked = Number.isFinite(rawSeed) && rawSeed > 0 ? (rawSeed < 1000 ? rawSeed * 100000 : rawSeed) : 0;
+    const rawSavedSurvival = finalHarvest?.survival_rate || tank.survival_rate || null;
+    const cleanedSavedSurvival = rawSavedSurvival && String(rawSavedSurvival).replace(/[%\s—-]/g, '') !== '' ? rawSavedSurvival : null;
+    const combinedSurvival = (totalHarvestedSeed > 0 && seedStocked > 0)
+      ? `${((totalHarvestedSeed / seedStocked) * 100).toFixed(1)}%`
+      : cleanedSavedSurvival;
+
     tank.final_harvest = finalHarvest;
     tank.harvest_info = {
       final_harvest: finalHarvest,
+      partial_harvests: allPartialHarvests,
     };
     tank.has_final_harvest = true;
     tank.latest_feeding = latestFeeding;
     tank.recorded_docs = Array.from(new Set(recordedDocs.filter(d => !isNaN(d))));
     tank.visits = parsedVisits;
 
-    // Normalized metrics at final harvest
-    tank.fcr = finalHarvest?.fcr || tank.fcr || latestFeeding?.fcr || null;
+    // Normalized metrics (Partial + Final combined)
+    tank.fcr = combinedFcr;
     tank.harvest_doc = finalHarvest?.doc || tank.doc || tank.current_doc;
     tank.abw = finalHarvest?.abw || tank.abw || latestFeeding?.abw || null;
-    tank.total_biomass = finalHarvest?.total_biomass || finalHarvest?.harvested_biomass || tank.total_biomass || null;
+    tank.total_biomass = totalBiomassAll > 0 ? totalBiomassAll : (finalHarvest?.harvested_biomass || finalHarvest?.total_biomass || tank.total_biomass || null);
+    tank.total_feed = totalFeedAll > 0 ? totalFeedAll : null;
     tank.harvest_date = finalHarvest?.date || null;
-    tank.survival_rate = finalHarvest?.survival_rate || tank.survival_rate || null;
+    tank.survival_rate = combinedSurvival;
 
     harvestedTanks.push(tank);
   }
