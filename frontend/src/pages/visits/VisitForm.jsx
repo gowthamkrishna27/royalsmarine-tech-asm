@@ -388,8 +388,17 @@ export default function VisitForm() {
         setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
         setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
         setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setFinalHarvest(prev => {
+          const fhDoc = calcDocForDate(foundTank, prev.date || visitDate);
+          return fhDoc !== '' ? { ...prev, doc: fhDoc } : prev;
+        });
+        setPartialHarvests(prev => prev.map(ph => {
+          const phDoc = calcDocForDate(foundTank, ph.date || visitDate);
+          return phDoc !== '' ? { ...ph, doc: phDoc } : ph;
+        }));
       } else {
         setSamplingDetails(prev => ({ ...prev, doc: '' }));
+        setFinalHarvest(prev => ({ ...prev, doc: '' }));
       }
 
       if (foundTank.stocking_quantity_lakhs) {
@@ -434,10 +443,19 @@ export default function VisitForm() {
         setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
         setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
         setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setFinalHarvest(prev => {
+          const fhDoc = calcDocForDate(foundTank, prev.date || visitDate);
+          return fhDoc !== '' ? { ...prev, doc: fhDoc } : prev;
+        });
+        setPartialHarvests(prev => prev.map(ph => {
+          const phDoc = calcDocForDate(foundTank, ph.date || visitDate);
+          return phDoc !== '' ? { ...ph, doc: phDoc } : ph;
+        }));
       } else {
         setWaterQuality(prev => ({ ...prev, doc: '' }));
         setFeedingDetails(prev => ({ ...prev, doc: '' }));
         setSamplingDetails(prev => ({ ...prev, doc: '' }));
+        setFinalHarvest(prev => ({ ...prev, doc: '' }));
       }
 
       if (foundTank.stocking_quantity_lakhs) {

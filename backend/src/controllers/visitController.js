@@ -77,6 +77,45 @@ const computeDocFromTank = async ({ tankId, clientId, tankNumber, visitDate, tra
   return null;
 };
 
+const normalizeHarvestDoc = async (harvestDetails, { tankId, clientId, tankNumber, visitDate, transaction }) => {
+  if (!harvestDetails || typeof harvestDetails !== 'object') return harvestDetails;
+  const result = { ...harvestDetails };
+
+  if (Array.isArray(result.partial_harvests)) {
+    const updatedPartials = [];
+    for (const ph of result.partial_harvests) {
+      if (ph && typeof ph === 'object') {
+        const autoDoc = await computeDocFromTank({
+          tankId,
+          clientId,
+          tankNumber,
+          visitDate: ph.date || visitDate,
+          transaction,
+        });
+        updatedPartials.push(autoDoc !== null ? { ...ph, doc: autoDoc } : ph);
+      } else {
+        updatedPartials.push(ph);
+      }
+    }
+    result.partial_harvests = updatedPartials;
+  }
+
+  if (result.final_harvest && typeof result.final_harvest === 'object') {
+    const autoDoc = await computeDocFromTank({
+      tankId,
+      clientId,
+      tankNumber,
+      visitDate: result.final_harvest.date || visitDate,
+      transaction,
+    });
+    if (autoDoc !== null) {
+      result.final_harvest = { ...result.final_harvest, doc: autoDoc };
+    }
+  }
+
+  return result;
+};
+
 const computePreviousSamplingDate = async ({ tankId, clientId, tankNumber, visitDate, excludeVisitId, hasSampling, transaction }) => {
   const vDateStr = visitDate ? String(visitDate).slice(0, 10) : null;
   let prevVisitDate = null;
@@ -394,7 +433,16 @@ const createVisit = async (req, res) => {
     const jsonWaterQuality = water_quality ? JSON.stringify(water_quality) : null;
     const jsonFeeding = feeding_details ? JSON.stringify(feeding_details) : null;
     const jsonMedication = medication_details ? JSON.stringify(medication_details) : null;
-    const jsonHarvest = harvest_details ? JSON.stringify(harvest_details) : null;
+    const normalizedHarvest = harvest_details
+      ? await normalizeHarvestDoc(harvest_details, {
+          tankId: tank_id,
+          clientId: client_id,
+          tankNumber: tank_number,
+          visitDate: visit_date,
+          transaction: t,
+        })
+      : harvest_details;
+    const jsonHarvest = normalizedHarvest ? JSON.stringify(normalizedHarvest) : null;
     const jsonDisease = disease_details ? JSON.stringify(disease_details) : null;
     let normalizedSampling = sampling_details;
     if (normalizedSampling && typeof normalizedSampling === 'object') {
@@ -596,6 +644,14 @@ const getVisit = async (req, res) => {
     visit.feeding_details = safeParse(visit.feeding_details);
     visit.medication_details = safeParse(visit.medication_details);
     visit.harvest_details = safeParse(visit.harvest_details);
+    if (visit.harvest_details && typeof visit.harvest_details === 'object') {
+      visit.harvest_details = await normalizeHarvestDoc(visit.harvest_details, {
+        tankId: visit.tank_id,
+        clientId: visit.client_id,
+        tankNumber: visit.tank_number,
+        visitDate: visit.visit_date,
+      });
+    }
     visit.disease_details = safeParse(visit.disease_details);
     visit.sampling_details = safeParse(visit.sampling_details);
 
@@ -737,7 +793,17 @@ const updateVisit = async (req, res) => {
     const jsonWaterQuality = water_quality !== undefined ? (water_quality ? JSON.stringify(water_quality) : null) : undefined;
     const jsonFeeding = feeding_details !== undefined ? (feeding_details ? JSON.stringify(feeding_details) : null) : undefined;
     const jsonMedication = medication_details !== undefined ? (medication_details ? JSON.stringify(medication_details) : null) : undefined;
-    const jsonHarvest = harvest_details !== undefined ? (harvest_details ? JSON.stringify(harvest_details) : null) : undefined;
+    const normalizedHarvest = harvest_details !== undefined
+      ? (harvest_details
+          ? await normalizeHarvestDoc(harvest_details, {
+              tankId: tank_id || visit.tank_id,
+              clientId: visit.client_id,
+              tankNumber: tank_number || visit.tank_number,
+              visitDate: visit_date || visit.visit_date,
+            })
+          : null)
+      : undefined;
+    const jsonHarvest = normalizedHarvest !== undefined ? (normalizedHarvest ? JSON.stringify(normalizedHarvest) : null) : undefined;
     const jsonDisease = disease_details !== undefined ? (disease_details ? JSON.stringify(disease_details) : null) : undefined;
     let normalizedSampling = sampling_details;
     if (normalizedSampling && typeof normalizedSampling === 'object') {
