@@ -153,22 +153,29 @@ const insertPondRecord = async ({
 }) => {
   const pondName = p.tank_number || p.pond_name;
   if (!pondName) return null;
+  const toSafeFloat = (v) => {
+    if (v === undefined || v === null || String(v).trim() === '') return null;
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const toSafeInt = (v) => {
+    if (v === undefined || v === null || String(v).trim() === '') return null;
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) ? n : null;
+  };
   const pondUuid = uuidv4();
-  const tankSize = (p.tank_size !== undefined && p.tank_size !== '' && !isNaN(p.tank_size))
-    ? parseFloat(p.tank_size)
-    : ((p.area_acres && !isNaN(p.area_acres)) ? parseFloat(p.area_acres) : null);
+  const tankSize = toSafeFloat(p.tank_size) ?? toSafeFloat(p.area_acres);
   const seedDate = (p.seed_date && String(p.seed_date).trim()) ? String(p.seed_date).trim().substring(0, 10) : null;
-  const salinityVal = (p.salinity !== undefined && p.salinity !== '' && !isNaN(p.salinity)) ? parseFloat(p.salinity) : null;
-  const stockQty = (p.stocking_quantity_lakhs !== undefined && p.stocking_quantity_lakhs !== '' && !isNaN(p.stocking_quantity_lakhs))
-    ? parseFloat(p.stocking_quantity_lakhs)
-    : null;
-  const latVal = (p.latitude !== undefined && p.latitude !== '' && !isNaN(p.latitude)) ? parseFloat(p.latitude) : null;
-  const lngVal = (p.longitude !== undefined && p.longitude !== '' && !isNaN(p.longitude)) ? parseFloat(p.longitude) : null;
+  const salinityVal = toSafeFloat(p.salinity);
+  const stockQty = toSafeFloat(p.stocking_quantity_lakhs);
+  const latVal = toSafeFloat(p.latitude);
+  const lngVal = toSafeFloat(p.longitude);
   const polyCoords = p.polygon_coordinates
     ? (typeof p.polygon_coordinates === 'string' ? p.polygon_coordinates : JSON.stringify(p.polygon_coordinates))
     : null;
 
-  const docVal = (p.doc !== undefined && p.doc !== '' && p.doc !== null && !isNaN(p.doc)) ? Math.max(0, parseInt(p.doc, 10)) : null;
+  const parsedDoc = toSafeInt(p.doc);
+  const docVal = parsedDoc !== null ? Math.max(0, parsedDoc) : null;
   const docDateVal = docVal !== null
     ? (p.doc_date && String(p.doc_date).trim() ? String(p.doc_date).trim().substring(0, 10) : new Date().toISOString().slice(0, 10))
     : null;
@@ -1099,8 +1106,8 @@ const updateClient = async (req, res) => {
       gps_address !== undefined ? (gps_address || null) : (cur.gps_address ?? null),
       area !== undefined ? (area || null) : (cur.area ?? null),
       village !== undefined ? (village || null) : (cur.village ?? null),
-      farm_extent_acres !== undefined ? (farm_extent_acres ? parseFloat(farm_extent_acres) : null) : (cur.farm_extent_acres ?? null),
-      number_of_tanks !== undefined ? (number_of_tanks ? parseInt(number_of_tanks, 10) : (ponds?.length || 0)) : (cur.number_of_tanks ?? 0),
+      farm_extent_acres !== undefined ? (Number.isFinite(parseFloat(farm_extent_acres)) ? parseFloat(farm_extent_acres) : null) : (cur.farm_extent_acres ?? null),
+      number_of_tanks !== undefined ? (Number.isFinite(parseInt(number_of_tanks, 10)) ? parseInt(number_of_tanks, 10) : (ponds?.length || 0)) : (cur.number_of_tanks ?? 0),
       water_source !== undefined ? (water_source || 'bore') : (cur.water_source || 'bore'),
       industry_type !== undefined ? (industry_type || null) : (cur.industry_type ?? null),
       client_type !== undefined ? client_type : cur.client_type,
@@ -1135,16 +1142,27 @@ const updateClient = async (req, res) => {
       for (const p of ponds) {
         const pondName = p.tank_number || p.pond_name;
         if (!pondName) continue;
-        const tankSize = (p.tank_size !== undefined && p.tank_size !== '' && !isNaN(p.tank_size)) ? parseFloat(p.tank_size) : ((p.area_acres && !isNaN(p.area_acres)) ? parseFloat(p.area_acres) : null);
+        const toSafeFloat = (v) => {
+          if (v === undefined || v === null || String(v).trim() === '') return null;
+          const n = parseFloat(v);
+          return Number.isFinite(n) ? n : null;
+        };
+        const toSafeInt = (v) => {
+          if (v === undefined || v === null || String(v).trim() === '') return null;
+          const n = parseInt(v, 10);
+          return Number.isFinite(n) ? n : null;
+        };
+        const tankSize = toSafeFloat(p.tank_size) ?? toSafeFloat(p.area_acres);
         const seedDate = (p.seed_date && String(p.seed_date).trim()) ? String(p.seed_date).trim().substring(0, 10) : null;
-        const salinityVal = (p.salinity !== undefined && p.salinity !== '' && !isNaN(p.salinity)) ? parseFloat(p.salinity) : null;
-        const stockQty = (p.stocking_quantity_lakhs !== undefined && p.stocking_quantity_lakhs !== '' && !isNaN(p.stocking_quantity_lakhs)) ? parseFloat(p.stocking_quantity_lakhs) : null;
-        const latVal = (p.latitude !== undefined && p.latitude !== '' && !isNaN(p.latitude)) ? parseFloat(p.latitude) : null;
-        const lngVal = (p.longitude !== undefined && p.longitude !== '' && !isNaN(p.longitude)) ? parseFloat(p.longitude) : null;
+        const salinityVal = toSafeFloat(p.salinity);
+        const stockQty = toSafeFloat(p.stocking_quantity_lakhs);
+        const latVal = toSafeFloat(p.latitude);
+        const lngVal = toSafeFloat(p.longitude);
 
         const polyCoords = p.polygon_coordinates ? (typeof p.polygon_coordinates === 'string' ? p.polygon_coordinates : JSON.stringify(p.polygon_coordinates)) : null;
 
-        const docVal = (p.doc !== undefined && p.doc !== '' && p.doc !== null && !isNaN(p.doc)) ? Math.max(0, parseInt(p.doc, 10)) : null;
+        const parsedDoc = toSafeInt(p.doc);
+        const docVal = parsedDoc !== null ? Math.max(0, parsedDoc) : null;
         const docDateVal = docVal !== null ? new Date().toISOString().slice(0, 10) : null;
         const docParts = pondDocParts(pondCols.hasDoc, pondCols.hasDocDate, docVal, docDateVal);
         let docSet = '';

@@ -1036,12 +1036,13 @@ export default function VisitForm() {
                 <div>
                   <label className="label text-[11px] mb-1">DOC</label>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
+                    type="number"
+                    min="0"
+                    step="1"
                     value={waterQuality.doc !== '' && waterQuality.doc !== null && waterQuality.doc !== undefined ? String(waterQuality.doc) : ''}
-                    placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                    onChange={e => setWaterQuality(p => ({ ...p, doc: e.target.value }))}
+                    placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
+                    className="input text-xs py-1 font-mono"
                   />
                 </div>
                 <div>
@@ -1185,12 +1186,13 @@ export default function VisitForm() {
                 <div>
                   <label className="label text-[11px] mb-1">DOC</label>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
+                    type="number"
+                    min="0"
+                    step="1"
                     value={feedingDetails.doc !== '' && feedingDetails.doc !== null && feedingDetails.doc !== undefined ? String(feedingDetails.doc) : ''}
-                    placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                    onChange={e => setFeedingDetails(p => ({ ...p, doc: e.target.value }))}
+                    placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
+                    className="input text-xs py-1 font-mono"
                   />
                 </div>
                 <div>
@@ -1495,12 +1497,13 @@ export default function VisitForm() {
                         <div>
                           <label className="text-[10px] text-gray-500 font-medium block mb-0.5">DOC</label>
                           <input
-                            type="text"
-                            readOnly
-                            tabIndex={-1}
+                            type="number"
+                            min="0"
+                            step="1"
                             value={ph.doc !== '' && ph.doc !== null && ph.doc !== undefined ? String(ph.doc) : ''}
-                            placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
-                            className="input text-xs py-1 w-full bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                            onChange={e => updatePartialHarvest(idx, 'doc', e.target.value)}
+                            placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
+                            className="input text-xs py-1 w-full font-mono"
                           />
                         </div>
                         <div>
@@ -1583,12 +1586,13 @@ export default function VisitForm() {
                     <div>
                       <label className="text-[10px] text-gray-500 font-medium block mb-0.5">DOC</label>
                       <input
-                        type="text"
-                        readOnly
-                        tabIndex={-1}
+                        type="number"
+                        min="0"
+                        step="1"
                         value={finalHarvest.doc !== '' && finalHarvest.doc !== null && finalHarvest.doc !== undefined ? String(finalHarvest.doc) : ''}
-                        placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
-                        className="input text-xs py-1 w-full bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                        onChange={e => updateFinalHarvest('doc', e.target.value)}
+                        placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
+                        className="input text-xs py-1 w-full font-mono"
                       />
                     </div>
                     <div>
@@ -1721,14 +1725,15 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">DOC (Auto)</label>
+                  <label className="label text-[11px] mb-1">DOC</label>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
+                    type="number"
+                    min="0"
+                    step="1"
                     value={samplingDetails.doc !== '' && samplingDetails.doc !== null && samplingDetails.doc !== undefined ? String(samplingDetails.doc) : ''}
-                    placeholder={watchedTankNumber ? 'No seed date set for tank' : 'Select farmer & tank'}
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                    onChange={e => setSamplingDetails(p => ({ ...p, doc: e.target.value }))}
+                    placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
+                    className="input text-xs py-1 font-mono"
                   />
                 </div>
                 <div>

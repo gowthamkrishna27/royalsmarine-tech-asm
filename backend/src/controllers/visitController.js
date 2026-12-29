@@ -85,14 +85,19 @@ const normalizeHarvestDoc = async (harvestDetails, { tankId, clientId, tankNumbe
     const updatedPartials = [];
     for (const ph of result.partial_harvests) {
       if (ph && typeof ph === 'object') {
-        const autoDoc = await computeDocFromTank({
-          tankId,
-          clientId,
-          tankNumber,
-          visitDate: ph.date || visitDate,
-          transaction,
-        });
-        updatedPartials.push(autoDoc !== null ? { ...ph, doc: autoDoc } : ph);
+        const hasManualDoc = ph.doc !== undefined && ph.doc !== null && String(ph.doc).trim() !== '';
+        if (!hasManualDoc) {
+          const autoDoc = await computeDocFromTank({
+            tankId,
+            clientId,
+            tankNumber,
+            visitDate: ph.date || visitDate,
+            transaction,
+          });
+          updatedPartials.push(autoDoc !== null ? { ...ph, doc: autoDoc } : ph);
+        } else {
+          updatedPartials.push(ph);
+        }
       } else {
         updatedPartials.push(ph);
       }
@@ -101,15 +106,18 @@ const normalizeHarvestDoc = async (harvestDetails, { tankId, clientId, tankNumbe
   }
 
   if (result.final_harvest && typeof result.final_harvest === 'object') {
-    const autoDoc = await computeDocFromTank({
-      tankId,
-      clientId,
-      tankNumber,
-      visitDate: result.final_harvest.date || visitDate,
-      transaction,
-    });
-    if (autoDoc !== null) {
-      result.final_harvest = { ...result.final_harvest, doc: autoDoc };
+    const hasManualDoc = result.final_harvest.doc !== undefined && result.final_harvest.doc !== null && String(result.final_harvest.doc).trim() !== '';
+    if (!hasManualDoc) {
+      const autoDoc = await computeDocFromTank({
+        tankId,
+        clientId,
+        tankNumber,
+        visitDate: result.final_harvest.date || visitDate,
+        transaction,
+      });
+      if (autoDoc !== null) {
+        result.final_harvest = { ...result.final_harvest, doc: autoDoc };
+      }
     }
   }
 
@@ -446,13 +454,16 @@ const createVisit = async (req, res) => {
     const jsonDisease = disease_details ? JSON.stringify(disease_details) : null;
     let normalizedSampling = sampling_details;
     if (normalizedSampling && typeof normalizedSampling === 'object') {
-      const autoDoc = await computeDocFromTank({
-        tankId: tank_id,
-        clientId: client_id,
-        tankNumber: tank_number,
-        visitDate: visit_date,
-        transaction: t,
-      });
+      const hasManualSamplingDoc = normalizedSampling.doc !== undefined && normalizedSampling.doc !== null && String(normalizedSampling.doc).trim() !== '';
+      const autoDoc = hasManualSamplingDoc
+        ? normalizedSampling.doc
+        : await computeDocFromTank({
+            tankId: tank_id,
+            clientId: client_id,
+            tankNumber: tank_number,
+            visitDate: visit_date,
+            transaction: t,
+          });
       const autoPrevSamplingDate = await computePreviousSamplingDate({
         tankId: tank_id,
         clientId: client_id,
@@ -463,7 +474,7 @@ const createVisit = async (req, res) => {
       });
       normalizedSampling = {
         ...normalizedSampling,
-        doc: autoDoc !== null ? autoDoc : '',
+        doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
         previous_sampling_date: autoPrevSamplingDate || '',
       };
     }
@@ -807,12 +818,15 @@ const updateVisit = async (req, res) => {
     const jsonDisease = disease_details !== undefined ? (disease_details ? JSON.stringify(disease_details) : null) : undefined;
     let normalizedSampling = sampling_details;
     if (normalizedSampling && typeof normalizedSampling === 'object') {
-      const autoDoc = await computeDocFromTank({
-        tankId: tank_id || visit.tank_id,
-        clientId: visit.client_id,
-        tankNumber: tank_number || visit.tank_number,
-        visitDate: visit_date || visit.visit_date,
-      });
+      const hasManualSamplingDoc = normalizedSampling.doc !== undefined && normalizedSampling.doc !== null && String(normalizedSampling.doc).trim() !== '';
+      const autoDoc = hasManualSamplingDoc
+        ? normalizedSampling.doc
+        : await computeDocFromTank({
+            tankId: tank_id || visit.tank_id,
+            clientId: visit.client_id,
+            tankNumber: tank_number || visit.tank_number,
+            visitDate: visit_date || visit.visit_date,
+          });
       const autoPrevSamplingDate = await computePreviousSamplingDate({
         tankId: tank_id || visit.tank_id,
         clientId: visit.client_id,
@@ -823,7 +837,7 @@ const updateVisit = async (req, res) => {
       });
       normalizedSampling = {
         ...normalizedSampling,
-        doc: autoDoc !== null ? autoDoc : '',
+        doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
         previous_sampling_date: autoPrevSamplingDate || '',
       };
     }

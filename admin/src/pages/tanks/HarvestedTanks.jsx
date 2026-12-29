@@ -1028,8 +1028,111 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
     ? tank.harvest_info.partial_harvests
     : [];
   const visits = Array.isArray(tank.visits_history) ? tank.visits_history : [];
-  const finalBiomass = finalH?.total_biomass || finalH?.harvested_biomass || finalH?.harvested_quantity || null;
-  const finalFeed = finalH?.total_feed || null;
+  const finalBiomass = finalH?.harvested_biomass || finalH?.harvested_quantity || finalH?.total_biomass || null;
+  const finalVisit = finalH?.visit_id ? visits.find((v) => String(v.id) === String(finalH.visit_id)) : null;
+  const finalFeed = finalH?.total_feed
+    || finalH?.feed
+    || finalH?.cumulative_feed
+    || finalVisit?.harvest_details?.derived?.total_feed
+    || finalVisit?.feeding_details?.cumulative_feed
+    || finalVisit?.feeding_details?.total_feed
+    || null;
+
+  const partialBiomassSum = partials.reduce(
+    (sum, p) => sum + (parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0),
+    0
+  );
+  const finalBiomassNum = parseFloat(finalBiomass || 0) || 0;
+  const totalBiomassAll = partialBiomassSum + finalBiomassNum;
+
+  // Sum feed from all partial harvests (from the partial row or its attached visit, without double-counting a visit)
+  const countedPartialFeedVisitIds = new Set();
+  const partialFeedSum = partials.reduce((sum, p) => {
+    const directFeed = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
+    if (directFeed > 0) return sum + directFeed;
+    if (p.visit_id && String(p.visit_id) !== String(finalH?.visit_id || '') && !countedPartialFeedVisitIds.has(String(p.visit_id))) {
+      const pVisit = visits.find((v) => String(v.id) === String(p.visit_id));
+      const visitFeed = parseFloat(
+        pVisit?.harvest_details?.derived?.total_feed
+        || pVisit?.feeding_details?.cumulative_feed
+        || pVisit?.feeding_details?.total_feed
+        || 0
+      ) || 0;
+      if (visitFeed > 0) {
+        countedPartialFeedVisitIds.add(String(p.visit_id));
+        return sum + visitFeed;
+      }
+    }
+    return sum;
+  }, 0);
+  const finalFeedNum = parseFloat(finalFeed || 0) || 0;
+  const totalFeedAll = partialFeedSum + finalFeedNum;
+
+  const combinedFcr = totalFeedAll > 0 && totalBiomassAll > 0
+    ? (totalFeedAll / totalBiomassAll).toFixed(2)
+    : null;
+
+  const finalOnlyFcr = finalFeedNum > 0 && finalBiomassNum > 0
+    ? (finalFeedNum / finalBiomassNum).toFixed(2)
+    : (finalH?.fcr || tank.fcr || '-');
+
+  const partialHarvestedSeedSum = partials.reduce((sum, p) => {
+    const pBio = parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0;
+    const pCnt = parseFloat(p.count || 0) || 0;
+    return sum + (pBio > 0 && pCnt > 0 ? pBio * pCnt : 0);
+  }, 0);
+  const finalCountNum = parseFloat(finalH?.count || 0) || 0;
+  const finalHarvestedSeed = finalBiomassNum > 0 && finalCountNum > 0 ? finalBiomassNum * finalCountNum : 0;
+  const totalHarvestedSeed = partialHarvestedSeedSum + finalHarvestedSeed;
+
+  const rawSeed = parseFloat(tank.stocking_quantity_lakhs);
+  const seedStockedNum = !Number.isNaN(rawSeed) && rawSeed > 0 ? (rawSeed < 1000 ? rawSeed * 100000 : rawSeed) : NaN;
+  const computedSurvivalNum = (totalHarvestedSeed > 0 && !Number.isNaN(seedStockedNum) && seedStockedNum > 0)
+    ? (totalHarvestedSeed / seedStockedNum) * 100
+    : parseFloat(finalH?.survival_rate);
+  const combinedSurvivalDisplay = !Number.isNaN(computedSurvivalNum)
+    ? `${computedSurvivalNum.toFixed(1)}%`
+    : (finalH?.survival_rate ? `${finalH.survival_rate}%` : '-');
+  const isSurvivalOver100 = !Number.isNaN(computedSurvivalNum) && computedSurvivalNum > 100;
+
+  const combinedSummarySection = (totalBiomassAll > 0 || totalFeedAll > 0 || combinedFcr || combinedSurvivalDisplay !== '-') ? (
+    <div className="border border-blue-200 rounded-xl p-4 space-y-2.5 bg-blue-50/40">
+      <div className="flex items-center justify-between pb-1.5 border-b border-blue-100">
+        <span className="font-bold text-blue-950 text-xs uppercase tracking-wider">
+          Total Harvest Summary (Partial + Final)
+        </span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+        <div className="p-2.5 rounded-lg bg-white border border-blue-100">
+          <span className="text-[10px] text-gray-500 block font-medium">Total Biomass</span>
+          <span className="text-sm font-bold text-emerald-700 font-mono">
+            {totalBiomassAll > 0 ? `${totalBiomassAll.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg` : '-'}
+          </span>
+        </div>
+        <div className="p-2.5 rounded-lg bg-white border border-blue-100">
+          <span className="text-[10px] text-gray-500 block font-medium">Total Feed</span>
+          <span className="text-sm font-bold text-gray-900 font-mono">
+            {totalFeedAll > 0 ? `${totalFeedAll.toLocaleString(undefined, { maximumFractionDigits: 2 })} kg` : '-'}
+          </span>
+        </div>
+        <div className="p-2.5 rounded-lg bg-white border border-blue-100">
+          <span className="text-[10px] text-gray-500 block font-medium">FCR</span>
+          <span className="text-sm font-bold text-blue-700 font-mono">
+            {combinedFcr || '-'}
+          </span>
+        </div>
+        <div className="p-2.5 rounded-lg bg-white border border-blue-100">
+          <span className="text-[10px] text-gray-500 block font-medium inline-flex items-center justify-center gap-1">
+            Survival
+            {isSurvivalOver100 && <span className="inline-block w-2 h-2 rounded-full bg-red-600" title="Survival exceeds 100%" />}
+          </span>
+          <span className={`text-sm font-bold font-mono block ${isSurvivalOver100 ? 'text-red-600' : 'text-emerald-700'}`}>
+            {combinedSurvivalDisplay}
+          </span>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   const finalSection = (hasFinalData || tank.status === 'harvested' || tank.status === 'inactive') ? (
     <div className="border border-gray-200 rounded-xl p-4 space-y-3 bg-white">
@@ -1045,7 +1148,7 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
         )}
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-center">
         <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
           <span className="text-[10px] text-gray-400 block font-medium">DOC</span>
           <span className="text-sm font-bold text-gray-900 font-mono">
@@ -1079,13 +1182,7 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
         <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
           <span className="text-[10px] text-gray-400 block font-medium">FCR</span>
           <span className="text-sm font-bold text-gray-900 font-mono">
-            {finalH?.fcr || tank.fcr || '-'}
-          </span>
-        </div>
-        <div className="p-2 rounded-lg bg-gray-50 border border-gray-100">
-          <span className="text-[10px] text-gray-400 block font-medium">Survival</span>
-          <span className="text-sm font-bold text-emerald-700 font-mono">
-            {finalH?.survival_rate ? `${finalH.survival_rate}%` : '-'}
+            {finalOnlyFcr}
           </span>
         </div>
       </div>
@@ -1255,6 +1352,9 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
               </div>
             </div>
           </div>
+
+          {/* Combined Totals across all Partial + Final Harvests */}
+          {combinedSummarySection}
 
           {/* Harvest Sections (Partial first when viewing Partial filter) */}
           {activeFilter === 'partial' ? (
