@@ -241,30 +241,6 @@ export default function Reports() {
     enabled: tab === 'visits',
   });
 
-  // 3. Fetch Detailed Visit Records
-  const { data: visitsResponse, isLoading: visitsRecordsLoading } = useQuery({
-    queryKey: ['report-detailed-visits', fromDate, toDate, region, asmId, technicianId, farmerId, page],
-    queryFn: () =>
-      visitApi
-        .list({
-          from_date: fromDate || undefined,
-          to_date: toDate || undefined,
-          region: region || undefined,
-          asm_id: asmId || undefined,
-          tech_id: technicianId || undefined,
-          salesperson_id: technicianId || undefined,
-          farmer_id: farmerId || undefined,
-          client_id: farmerId || undefined,
-          page,
-          limit: 10,
-        })
-        .then((r) => r.data),
-    enabled: tab === 'visits',
-  });
-
-  const detailedVisits = visitsResponse?.data || [];
-  const visitsMeta = visitsResponse?.pagination || visitsResponse?.meta;
-
   // 4. Fetch Aggregated Follow-up Report
   const { data: followupReport, isLoading: fuLoading } = useQuery({
     queryKey: ['report-followups', fromDate, toDate, region, asmId, technicianId, farmerId],
@@ -419,14 +395,6 @@ export default function Reports() {
               </button>
             </>
           )}
-          <button
-            onClick={() => handleExport()}
-            disabled={exporting}
-            className="btn-secondary btn-sm inline-flex items-center gap-1.5 transition disabled:opacity-50"
-          >
-            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
-            <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
-          </button>
         </div>
       </div>
 
@@ -669,147 +637,6 @@ export default function Reports() {
                 )}
               </div>
             )}
-
-            {/* Performance Breakdown by Technical Executive */}
-            <div className="card overflow-hidden">
-              <div className="card-header flex items-center justify-between">
-                <h3 className="font-semibold text-sm">{isSalesExec ? 'My Performance Record' : 'Technical Executive Breakdown'}</h3>
-                <span className="text-xs text-gray-400">{isSalesExec ? `${visitReport?.[0]?.total_visits || 0} Visits` : `${visitReport?.length || 0} Reps`}</span>
-              </div>
-              <div className="w-full">
-                <table className="table w-full">
-                  <thead>
-                    <tr>
-                      <th className="py-2.5">Technical Executive</th>
-                      <th className="py-2.5 text-right">Total Visits</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visitReport?.map((r, idx) => {
-                      const count = Number(r.total_visits || 0);
-                      const maxCount = visitSummary?.topCount || 1;
-                      const percent = Math.round((count / (visitSummary?.total || 1)) * 100);
-                      const relativeBar = Math.round((count / maxCount) * 100);
-                      const color = BRAND_COLORS[idx % BRAND_COLORS.length];
-                      return (
-                        <tr key={r.salesperson}>
-                          <td className="font-medium text-gray-900 py-3">
-                            <div className="flex items-center gap-2">
-                              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                              <span className="truncate">{r.salesperson}</span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-1 pl-4 max-w-[180px] sm:max-w-xs">
-                              <div className="w-full bg-gray-100 rounded-full h-1 overflow-hidden">
-                                <div
-                                  className="h-1 rounded-full transition-all duration-500"
-                                  style={{ width: `${relativeBar}%`, backgroundColor: color }}
-                                />
-                              </div>
-                              <span className="text-[10px] text-gray-400 font-medium flex-shrink-0">
-                                {percent}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="text-right py-3 align-middle">
-                            <Badge color="blue">{count}</Badge>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!visitReport?.length && <tr><td colSpan={2} className="text-center text-gray-400 py-8">No visit data found for the selected filters</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Detailed Visit Records Table (According to applied filters) */}
-            <div className="card overflow-hidden">
-              <div className="card-header flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-sm">Detailed Visit Records</h3>
-                  <p className="text-xs text-gray-400 mt-0.5">Visits matching the above applied filters</p>
-                </div>
-                <span className="text-xs text-gray-400 font-mono">
-                  {visitsMeta?.total ?? detailedVisits.length} Records
-                </span>
-              </div>
-
-              {visitsRecordsLoading ? (
-                <div className="py-12">
-                  <PageSpinner />
-                </div>
-              ) : detailedVisits.length === 0 ? (
-                <div className="text-center text-gray-400 py-10 text-xs">
-                  No detailed visit records found for the applied filters.
-                </div>
-              ) : (
-                <div className="w-full overflow-x-auto">
-                  <table className="table w-full text-xs">
-                    <thead>
-                      <tr>
-                        <th className="py-2.5">Date</th>
-                        <th className="py-2.5">Farmer</th>
-                        <th className="py-2.5">Tank / Pond</th>
-                        <th className="py-2.5">Meeting Type</th>
-                        <th className="py-2.5">Technical Executive</th>
-                        <th className="py-2.5">City / Area</th>
-                        <th className="py-2.5 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {detailedVisits.map((v) => (
-                        <tr key={v.id} className="hover:bg-gray-50/70 transition">
-                          <td className="py-2.5 font-mono text-gray-600">
-                            {v.visit_date}
-                          </td>
-                          <td className="py-2.5 font-medium text-gray-900">
-                            <Link
-                              to={`/clients/${v.client_id}`}
-                              className="hover:text-blue-600 truncate block max-w-[180px]"
-                            >
-                              {v.company_name || v.contact_person || `Farmer #${v.client_id}`}
-                            </Link>
-                          </td>
-                          <td className="py-2.5 text-gray-600">
-                            {v.tank_number || '—'}
-                          </td>
-                          <td className="py-2.5">
-                            <span className="capitalize px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px] font-medium">
-                              {(v.meeting_type || '—').replace(/_/g, ' ')}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-gray-800 font-medium">
-                            {v.salesperson_name || '—'}
-                          </td>
-                          <td className="py-2.5 text-gray-500">
-                            {v.city || '—'}
-                          </td>
-                          <td className="py-2.5 text-right">
-                            <Link
-                              to={`/visits/${v.id}`}
-                              className="text-xs text-blue-600 hover:text-blue-800 font-medium inline-flex items-center gap-1"
-                            >
-                              <span>View</span>
-                              <ArrowTopRightOnSquareIcon className="w-3 h-3 text-gray-400" />
-                            </Link>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {visitsMeta && visitsMeta.totalPages > 1 && (
-                <div className="p-3 border-t border-gray-100">
-                  <Pagination
-                    currentPage={visitsMeta.page}
-                    totalPages={visitsMeta.totalPages}
-                    onPageChange={(p) => setPage(p)}
-                  />
-                </div>
-              )}
-            </div>
           </div>
         )
       )}
