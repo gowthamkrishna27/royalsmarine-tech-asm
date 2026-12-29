@@ -703,21 +703,25 @@ export default function VisitForm() {
       ? String(finalHarvest.count)
       : '—';
 
-    // Survival rate
+    // Harvested seed: Total Biomass * Total Count
+    const countVal = parseFloat(finalHarvest.count);
+    const harvestedSeedVal = (totalBiomassVal > 0 && !isNaN(countVal) && countVal > 0)
+      ? Math.round(totalBiomassVal * countVal)
+      : null;
+
+    // Survival rate: ((Total Biomass * Total Count) / Seed Stocked) * 100
     let survivalPct = '—';
     const seedQtyLakhs = parseFloat(feedingDetails.seed_quantity);
-    if (!isNaN(seedQtyLakhs) && seedQtyLakhs > 0 && finalHarvest.count && finalBiomass > 0) {
-      const totalSeedPieces = seedQtyLakhs * 100000;
-      const countVal = parseFloat(finalHarvest.count);
-      if (countVal > 0) {
-        const finalPieces = finalBiomass * countVal;
-        survivalPct = `${Math.min(100, (finalPieces / totalSeedPieces) * 100).toFixed(1)}%`;
-      }
+    if (!isNaN(seedQtyLakhs) && seedQtyLakhs > 0 && harvestedSeedVal !== null) {
+      const totalSeedPieces = seedQtyLakhs < 1000 ? seedQtyLakhs * 100000 : seedQtyLakhs;
+      const survivalVal = (harvestedSeedVal / totalSeedPieces) * 100;
+      survivalPct = `${survivalVal.toFixed(1)}%`;
     }
 
     return {
       fcr: finalFcr,
       totalCount: finalCount,
+      harvestedSeed: harvestedSeedVal !== null ? harvestedSeedVal.toLocaleString() : '—',
       avgBiomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
       totalBiomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
       total_biomass: totalBiomassVal > 0 ? totalBiomassVal.toFixed(1) : '—',
@@ -1646,7 +1650,8 @@ export default function VisitForm() {
                   <div>Total Feed: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.totalFeed}</span></div>
                   <div>FCR: <span className="font-semibold text-emerald-700 font-mono font-bold">{harvestDerived.fcr}</span></div>
                   <div>Total Count: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.totalCount}</span></div>
-                  <div>Survival: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.survival}</span></div>
+                  <div>Harvested Seed: <span className="font-semibold text-indigo-700 font-mono">{harvestDerived.harvestedSeed}</span></div>
+                  <div>Survival: <span className={`font-semibold font-mono ${parseFloat(harvestDerived.survival) > 100 ? 'text-red-600' : 'text-gray-900'}`}>{harvestDerived.survival}</span>{parseFloat(harvestDerived.survival) > 100 && <span className="ml-1 inline-block w-2 h-2 rounded-full bg-red-600 align-middle" title="Survival exceeds 100%" />}</div>
                 </div>
               </div>
             </div>

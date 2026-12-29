@@ -520,10 +520,12 @@ const getVisit = async (req, res) => {
   try {
     const [visits] = await sequelize.query(
       `SELECT v.*, c.company_name, c.city, c.state,
+              p.stocking_quantity_lakhs as pond_stocking_quantity_lakhs,
               TIMESTAMPDIFF(SECOND, v.created_at, NOW()) as seconds_since_creation,
               sp.full_name as salesperson_name, ab.full_name as approved_by_name
        FROM visits v
        LEFT JOIN clients c ON v.client_id = c.id
+       LEFT JOIN ponds p ON (v.tank_id = p.id OR (v.client_id = p.client_id AND v.tank_number = p.tank_number))
        LEFT JOIN users sp ON v.salesperson_id = sp.id
        LEFT JOIN users ab ON v.approved_by = ab.id
        WHERE v.id = ? AND v.deleted_at IS NULL LIMIT 1`,
