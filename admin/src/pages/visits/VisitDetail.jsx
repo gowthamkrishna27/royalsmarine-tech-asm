@@ -1,6 +1,7 @@
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { visitApi } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { PageSpinner } from '../../components/common/Spinner';
 import Badge from '../../components/common/Badge';
 import { MEETING_TYPES } from '../../constants';
@@ -18,6 +19,7 @@ import {
   ExclamationTriangleIcon,
   CircleStackIcon,
   ClipboardDocumentCheckIcon,
+  PencilSquareIcon,
 } from '@heroicons/react/24/outline';
 
 const WATER_PARAMS = [
@@ -37,6 +39,8 @@ const WATER_PARAMS = [
 export default function VisitDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('super_admin', 'admin');
 
   const { data: visit, isLoading, isError, error } = useQuery({
     queryKey: ['visit', id],
@@ -99,9 +103,18 @@ export default function VisitDetail() {
         </button>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-md font-medium">
-            Read-Only Report
-          </span>
+          {isAdmin ? (
+            <Link
+              to={`/visits/${id}/edit`}
+              className="btn-primary btn-sm inline-flex items-center gap-1.5"
+            >
+              <PencilSquareIcon className="w-4 h-4" /> Edit Visit
+            </Link>
+          ) : (
+            <span className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-md font-medium">
+              Read-Only Report
+            </span>
+          )}
           {visit.approval_status === 'approved' ? (
             <Badge color="green" className="flex items-center gap-1">
               <CheckCircleIcon className="w-3.5 h-3.5" /> Approved

@@ -629,9 +629,10 @@ const updateVisit = async (req, res) => {
     if (!visits[0]) return sendError(res, 'Visit not found', 404);
 
     const visit = visits[0];
-    if (['super_admin', 'admin', 'management'].includes(req.user.role)) {
+    const isAdminUser = ['super_admin', 'admin'].includes(req.user.role);
+    if (req.user.role === 'management') {
       if (visit.salesperson_id !== req.user.id) {
-        return sendError(res, 'Admins cannot edit visits submitted by technical executives or ASMs. View only.', 403);
+        return sendError(res, 'Management users cannot edit visits submitted by technical executives or ASMs. View only.', 403);
       }
     }
     if (req.user.role === 'sales_executive') {
@@ -653,17 +654,19 @@ const updateVisit = async (req, res) => {
       }
     }
 
-    if (visit.approval_status === 'approved') {
-      return sendError(res, 'Approved visits cannot be modified', 400);
-    }
+    if (!isAdminUser) {
+      if (visit.approval_status === 'approved') {
+        return sendError(res, 'Approved visits cannot be modified', 400);
+      }
 
-    // Enforce 5-minute update limit from submission time
-    const secDb = Number(visit.seconds_since_creation);
-    const secNode = visit.created_at ? Math.max(0, Math.floor((Date.now() - new Date(visit.created_at).getTime()) / 1000)) : 999999;
-    const elapsedSeconds = !isNaN(secDb) && secDb >= 0 ? secDb : secNode;
+      // Enforce 5-minute update limit from submission time
+      const secDb = Number(visit.seconds_since_creation);
+      const secNode = visit.created_at ? Math.max(0, Math.floor((Date.now() - new Date(visit.created_at).getTime()) / 1000)) : 999999;
+      const elapsedSeconds = !isNaN(secDb) && secDb >= 0 ? secDb : secNode;
 
-    if (elapsedSeconds > VISIT_EDIT_WINDOW_SECONDS) {
-      return sendError(res, 'Visit update window has expired. Visits can only be edited within 5 minutes of submission.', 403);
+      if (elapsedSeconds > VISIT_EDIT_WINDOW_SECONDS) {
+        return sendError(res, 'Visit update window has expired. Visits can only be edited within 5 minutes of submission.', 403);
+      }
     }
 
   const {

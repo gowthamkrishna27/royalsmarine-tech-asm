@@ -17,6 +17,7 @@ import ClientDetail from './pages/clients/ClientDetail';
 import ClientForm from './pages/clients/ClientForm';
 import Visits from './pages/visits/Visits';
 import VisitDetail from './pages/visits/VisitDetail';
+import VisitForm from './pages/visits/VisitForm';
 import Followups from './pages/followups/Followups';
 import Users from './pages/users/Users';
 import UserDetail from './pages/users/UserDetail';
@@ -32,6 +33,14 @@ import ProfilePage from './pages/profile/Profile';
 import MapPage from './pages/map/Map';
 
 const ADMIN_ROLES = ['super_admin', 'admin', 'management', 'backend_ops'];
+
+function AdminEditVisitRoute() {
+  const { hasRole } = useAuth();
+  if (!hasRole('super_admin', 'admin')) {
+    return <Navigate to="/visits" replace />;
+  }
+  return <VisitForm />;
+}
 
 function AppRouter() {
   const { user, loading } = useAuth();
@@ -85,7 +94,7 @@ function AppRouter() {
         <Route path="visits" element={<Visits />} />
         <Route path="visits/new" element={<Navigate to="/visits" replace />} />
         <Route path="visits/:id" element={<VisitDetail />} />
-        <Route path="visits/:id/edit" element={<Navigate to="/visits/:id" replace />} />
+        <Route path="visits/:id/edit" element={<AdminEditVisitRoute />} />
 
         <Route path="followups" element={<Followups />} />
 
