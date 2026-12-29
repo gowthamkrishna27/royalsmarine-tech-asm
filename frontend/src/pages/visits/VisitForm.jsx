@@ -321,10 +321,20 @@ export default function VisitForm() {
     return rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
   }, [selectedTank]);
 
-  // Auto-calculate Sampling Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
+  // Auto-calculate Cumulative Feed (as per chart) = chart value * seed (lakhs),
+  // Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
   useEffect(() => {
     if (!showSampling) return;
     const abwVal = parseFloat(samplingDetails.present_abw);
+
+    const baseChartFeed = samplingDetails.present_abw ? getCumulativeFeedFromChart(samplingDetails.present_abw) : '';
+    const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
+    const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
+    const chartFeedVal = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+      ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal)
+      : null;
+    const nextChartFeed = chartFeedVal !== null ? chartFeedVal.toFixed(2) : '';
+
     const biomassVal = (!Number.isNaN(abwVal) && abwVal > 0 && totalSeedCount)
       ? (abwVal * totalSeedCount) / 1000
       : null;
@@ -335,13 +345,13 @@ export default function VisitForm() {
       ? (feedVal / biomassVal).toFixed(2)
       : '';
 
-    const chartFeedVal = parseFloat(samplingDetails.cumulative_feed_chart);
-    const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && !Number.isNaN(chartFeedVal) && chartFeedVal > 0)
+    const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && chartFeedVal !== null && chartFeedVal > 0)
       ? String(Math.round((feedVal / chartFeedVal) * 100))
       : '';
 
     setSamplingDetails(prev => {
       if (
+        prev.cumulative_feed_chart === nextChartFeed &&
         prev.biomass === nextBiomass &&
         prev.estimated_fcr === nextFcr &&
         prev.estimated_survival_pct === nextSurvivalPct
@@ -350,12 +360,13 @@ export default function VisitForm() {
       }
       return {
         ...prev,
+        cumulative_feed_chart: nextChartFeed,
         biomass: nextBiomass,
         estimated_fcr: nextFcr,
         estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.cumulative_feed_chart, totalSeedCount]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -1658,7 +1669,12 @@ export default function VisitForm() {
                       const rawCount = e.target.value;
                       const countVal = parseFloat(rawCount);
                       const nextAbw = !Number.isNaN(countVal) && countVal > 0 ? (1000 / countVal).toFixed(2) : '';
-                      const nextChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
+                      const baseChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
+                      const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
+                      const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
+                      const nextChartFeed = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+                        ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal).toFixed(2)
+                        : '';
                       setSamplingDetails(p => ({
                         ...p,
                         count: rawCount,
