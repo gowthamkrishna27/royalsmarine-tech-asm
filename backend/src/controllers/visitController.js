@@ -5,6 +5,7 @@ const { sendSuccess, sendError, sendPaginated } = require('../utils/response');
 const { getPagination, buildMeta } = require('../utils/pagination');
 const { log } = require('../utils/audit');
 const { buildSamplingDataWorksheet } = require('../utils/samplingExport');
+const { buildVisitTypeWorksheet } = require('../utils/visitTypeExport');
 
 const VISIT_EDIT_WINDOW_SECONDS = 5 * 60; // Visits can only be updated within 5 minutes of submission
 
@@ -1005,25 +1006,13 @@ const exportVisits = async (req, res) => {
       return res.end();
     }
 
-    const [visits] = await sequelize.query(
-      `SELECT v.visit_date, v.visit_time, sp.full_name as salesperson, c.company_name, c.city,
-              v.meeting_type, v.person_met, v.visit_outcome, v.approval_status, v.next_followup_date
-       FROM visits v
-       LEFT JOIN clients c ON v.client_id = c.id
-       LEFT JOIN users sp ON v.salesperson_id = sp.id
-       WHERE ${where} ORDER BY v.visit_date DESC`,
-      { replacements }
-    );
-
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Visits');
-    ws.addRow(['Date', 'Time', 'Technical Executive', 'Farmer', 'City', 'Type', 'Person Met', 'Outcome', 'Status', 'Next Followup']);
-    visits.forEach(v => ws.addRow(Object.values(v)));
+    const { filename } = await buildVisitTypeWorksheet(wb, where, replacements, req.query.meeting_type);
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', 'attachment; filename=visits.xlsx');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     await wb.xlsx.write(res);
-    res.end();
+    return res.end();
   } catch (err) {
     return sendError(res, err.message, 500);
   }

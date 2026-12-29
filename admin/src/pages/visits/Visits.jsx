@@ -290,7 +290,10 @@ export default function Visits() {
         from_date: fromDate || undefined,
         to_date: toDate || undefined,
       });
-      downloadBlob(res.data, 'visits.xlsx');
+      const filename = meetingType === 'sampling_data'
+        ? 'sampling-data-report.xlsx'
+        : `${meetingType.replace(/_/g, '-')}-visits.xlsx`;
+      downloadBlob(res.data, filename);
     } catch {
       toast.error('Export failed');
     }
@@ -313,9 +316,11 @@ export default function Visits() {
               <FunnelIcon className="w-4 h-4" /> Reset Filters
             </button>
           )}
-          <button onClick={handleExport} className="btn-secondary btn-sm">
-            <ArrowDownTrayIcon className="w-4 h-4" /> Export
-          </button>
+          {meetingType && (
+            <button onClick={handleExport} className="btn-secondary btn-sm">
+              <ArrowDownTrayIcon className="w-4 h-4" /> Export
+            </button>
+          )}
         </div>
       </div>
 

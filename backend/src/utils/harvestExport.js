@@ -253,13 +253,37 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       finalHarvest?.total_feed ||
       0
     ) || 0;
-    const fcrVal = cumFeedVal > 0 && totalQtyVal > 0
-      ? Number((cumFeedVal / totalQtyVal).toFixed(4))
-      : (parseFloat(r.pond_fcr) || 0);
+    const rawFcr =
+      finalHarvest?.fcr ??
+      finalHarvest?.derived?.fcr ??
+      r.pond_fcr ??
+      '';
+    const fcrEntry = (
+      rawFcr !== '' &&
+      rawFcr !== null &&
+      rawFcr !== undefined &&
+      String(rawFcr).trim() !== '—' &&
+      Number.isFinite(parseFloat(rawFcr))
+    )
+      ? Number(parseFloat(rawFcr).toFixed(2))
+      : '';
     const totalNoHarvestedVal = partialSeedVal + finalSeedVal;
-    const survivalVal = totalNoHarvestedVal > 0 && seedStocked > 0
-      ? Math.round((totalNoHarvestedVal / seedStocked) * 100)
-      : 0;
+    const rawSurvival =
+      finalHarvest?.survival_rate ??
+      finalHarvest?.survival ??
+      finalHarvest?.derived?.survival_percentage ??
+      finalHarvest?.derived?.survival ??
+      '';
+    const cleanedSurvival = rawSurvival !== '' && rawSurvival !== null && rawSurvival !== undefined
+      ? String(rawSurvival).replace(/%/g, '').trim()
+      : '';
+    const survivalEntry = (
+      cleanedSurvival !== '' &&
+      cleanedSurvival !== '—' &&
+      Number.isFinite(parseFloat(cleanedSurvival))
+    )
+      ? Number(parseFloat(cleanedSurvival).toFixed(2))
+      : '';
 
     const soilType = r.soil_type || '';
     const remarks = finalHarvest?.remarks || partialHarvest?.remarks || r.visit_remarks || r.pond_remarks || '';
@@ -291,9 +315,9 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       { formula: `IFERROR((W${excelRowIdx}*V${excelRowIdx}),0)`, result: finalSeedVal },
       { formula: `IFERROR((R${excelRowIdx}+W${excelRowIdx}),0)`, result: totalQtyVal },
       cumFeedVal || '',
-      { formula: `IFERROR((Z${excelRowIdx}/Y${excelRowIdx}),0)`, result: fcrVal },
+      fcrEntry,
       { formula: `IFERROR((X${excelRowIdx}+S${excelRowIdx}),0)`, result: totalNoHarvestedVal },
-      { formula: `IFERROR(((AB${excelRowIdx}/M${excelRowIdx})*100),0)`, result: survivalVal },
+      survivalEntry,
       soilType,
       remarks,
     ]);
@@ -310,7 +334,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     dataRow.getCell(25).numFmt = '0.00';
     dataRow.getCell(27).numFmt = '0.00';
     dataRow.getCell(28).numFmt = '0';
-    dataRow.getCell(29).numFmt = '0';
+    dataRow.getCell(29).numFmt = '0.##';
 
     // Borders & yellow formula column fills
     for (let c = 1; c <= HARVEST_HEADERS.length; c += 1) {

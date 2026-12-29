@@ -338,14 +338,19 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     row.getCell(28).numFmt = '0.00';
     row.getCell(29).numFmt = '0.00';
 
-    // Apply yellow highlight on calculated columns matching template
-    YELLOW_COLS.forEach((colIdx) => {
-      row.getCell(colIdx).fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFFFFF00' },
-      };
-    });
+    // Uniform row height & center-align all cells without wrapping so rows stay equal size
+    row.height = 22;
+    for (let colIdx = 1; colIdx <= SAMPLING_HEADERS.length; colIdx++) {
+      const cell = row.getCell(colIdx);
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: false };
+      if (YELLOW_COLS.has(colIdx)) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFFFFF00' },
+        };
+      }
+    }
 
     // Update rolling previous entry fallback for this pond
     if (presentAbw !== null || curDateStr) {
@@ -359,10 +364,20 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     srNo++;
   }
 
-  // Auto-fit column widths nicely
+  // Auto-fit column widths to longest header or data value so text stays on one line
   ws.columns.forEach((column, idx) => {
-    const headerLen = SAMPLING_HEADERS[idx]?.length || 10;
-    column.width = Math.min(Math.max(headerLen + 3, 12), 28);
+    let maxLen = SAMPLING_HEADERS[idx]?.length || 10;
+    column.eachCell({ includeEmpty: false }, (cell, rowNumber) => {
+      if (rowNumber >= 2 && cell.value !== null && cell.value !== undefined) {
+        const val = typeof cell.value === 'object' && cell.value.result !== undefined
+          ? cell.value.result
+          : cell.value instanceof Date
+            ? '00-00-0000'
+            : cell.value;
+        maxLen = Math.max(maxLen, String(val).replace(/\r?\n/g, ' ').length);
+      }
+    });
+    column.width = Math.max(maxLen + 5, 14);
   });
 
   return ws;

@@ -1643,18 +1643,22 @@ const exportClients = async (req, res) => {
         formatClientType(c.client_type),
         c.farmer_region || '',
       ]);
+      row.height = 22;
       for (let col = 1; col <= headers.length; col++) {
         row.getCell(col).border = thinBorder;
-        row.getCell(col).alignment = { vertical: 'middle' };
+        row.getCell(col).alignment = { horizontal: 'center', vertical: 'middle', wrapText: false };
       }
-      row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
-      row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
     });
 
-    // Set sensible column widths
-    const widths = [24, 16, 22, 13, 12, 22, 24, 18, 20];
-    widths.forEach((w, idx) => {
-      ws.getColumn(idx + 1).width = w;
+    // Auto-fit column widths to longest header or cell value so text stays on one line
+    headers.forEach((h, idx) => {
+      let maxLen = h.length;
+      ws.getColumn(idx + 1).eachCell({ includeEmpty: false }, (cell, rowNumber) => {
+        if (rowNumber >= 4 && cell.value !== null && cell.value !== undefined) {
+          maxLen = Math.max(maxLen, String(cell.value).replace(/\r?\n/g, ' ').length);
+        }
+      });
+      ws.getColumn(idx + 1).width = Math.max(maxLen + 5, 14);
     });
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
