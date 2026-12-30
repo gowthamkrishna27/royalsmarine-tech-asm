@@ -506,7 +506,13 @@ export default function VisitDetail() {
                 ? (harvestedSeedNum / seedStockedNum) * 100
                 : parseFloat(derived.survival ?? derived.survival_percentage);
               const survivalDisplay = !isNaN(computedSurvivalNum) ? `${computedSurvivalNum.toFixed(1)}%` : (derived.survival || derived.survival_percentage || '—');
-              const isOver100 = !isNaN(computedSurvivalNum) && computedSurvivalNum > 100;
+              const survivalColorClass = isNaN(computedSurvivalNum)
+                ? 'text-gray-900'
+                : computedSurvivalNum < 50
+                  ? 'text-red-600'
+                  : computedSurvivalNum <= 100
+                    ? 'text-blue-600'
+                    : 'text-emerald-600';
               return (
                 <div className="p-3 bg-white border border-gray-200 rounded-xl text-xs grid grid-cols-2 sm:grid-cols-6 gap-3 shadow-xs">
                   <div>
@@ -530,15 +536,11 @@ export default function VisitDetail() {
                     <span className="font-bold text-indigo-700 font-mono text-sm">{harvestedSeedNum !== null ? harvestedSeedNum.toLocaleString() : '—'}</span>
                   </div>
                   <div>
-                    <span className="text-gray-400 text-[10px] block flex items-center gap-1">
+                    <span className="text-gray-400 text-[10px] block">
                       Survival
-                      {isOver100 && (
-                        <span className="inline-block w-2 h-2 rounded-full bg-red-600" title="Survival exceeds 100%" />
-                      )}
                     </span>
-                    <span className={`font-bold font-mono text-sm inline-flex items-center gap-1 ${isOver100 ? 'text-red-600' : 'text-gray-900'}`}>
+                    <span className={`font-bold font-mono text-sm ${survivalColorClass}`}>
                       {survivalDisplay}
-                      {isOver100 && <ExclamationTriangleIcon className="w-4 h-4 text-red-600 shrink-0" title="Survival exceeds 100%" />}
                     </span>
                   </div>
                 </div>

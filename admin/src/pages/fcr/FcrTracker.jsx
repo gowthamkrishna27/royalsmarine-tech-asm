@@ -484,10 +484,20 @@ export default function FcrTracker() {
                   const fh = tank.final_harvest || tank.harvest_info?.final_harvest || {};
                   const lf = tank.latest_feeding || {};
                   const harvestDoc = tank.harvest_doc || fh.doc || tank.current_doc;
-                  const fcrVal = fh.fcr || tank.fcr || lf.fcr;
+                  const fcrVal = tank.fcr || fh.fcr || lf.fcr;
                   const abwVal = fh.abw || tank.abw || lf.abw;
-                  const biomassVal = fh.total_biomass || fh.harvested_biomass || tank.total_biomass;
-                  const survivalVal = fh.survival_rate || tank.survival_rate;
+                  const biomassVal = tank.total_biomass || fh.total_biomass || fh.harvested_biomass;
+                  const rawSurvival = tank.survival_rate || fh.survival_rate;
+                  const survivalNum = rawSurvival !== null && rawSurvival !== undefined ? parseFloat(String(rawSurvival).replace(/%/g, '').trim()) : NaN;
+                  const hasValidSurvival = Number.isFinite(survivalNum);
+                  const survivalVal = hasValidSurvival ? `${survivalNum.toFixed(1)}%` : null;
+                  const survivalColorClass = !hasValidSurvival
+                    ? 'text-gray-400'
+                    : survivalNum < 50
+                      ? 'text-red-600 font-semibold'
+                      : survivalNum <= 100
+                        ? 'text-blue-600 font-medium'
+                        : 'text-emerald-600 font-semibold';
                   const harvestDate = fh.date || tank.harvest_date;
 
                   return (
@@ -532,8 +542,8 @@ export default function FcrTracker() {
                       <td className="py-2.5 px-3 tabular-nums text-gray-700 font-medium">
                         {biomassVal ? `${Math.round(parseFloat(biomassVal)).toLocaleString()} kg` : '—'}
                       </td>
-                      <td className="py-2.5 px-3 tabular-nums text-emerald-700 font-medium">
-                        {survivalVal ? (String(survivalVal).includes('%') ? survivalVal : `${survivalVal}%`) : '—'}
+                      <td className={`py-2.5 px-3 tabular-nums ${survivalColorClass}`}>
+                        {survivalVal || '—'}
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-gray-600">
                         {harvestDate ? String(harvestDate).slice(0, 10) : '—'}
