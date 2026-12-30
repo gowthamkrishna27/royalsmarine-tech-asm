@@ -1178,15 +1178,36 @@ const updateClient = async (req, res) => {
 
         if (p.id) {
           activePondIds.push(p.id);
-          let existingPond = null;
-          if (!isAdminAssigner(req.user.role)) {
-            const [curPondRows] = await sequelize.query(
-              'SELECT id, assigned_salesperson_id, assigned_manager_id FROM ponds WHERE id=? AND (client_id=? OR farmer_id=?) AND deleted_at IS NULL LIMIT 1',
-              { replacements: [p.id, req.params.id, req.params.id], transaction: t }
-            );
-            existingPond = curPondRows[0] || null;
-          }
+          const [curPondRows] = await sequelize.query(
+            'SELECT id, assigned_salesperson_id, assigned_manager_id, status, stocking_quantity_lakhs FROM ponds WHERE id=? AND (client_id=? OR farmer_id=?) AND deleted_at IS NULL LIMIT 1',
+            { replacements: [p.id, req.params.id, req.params.id], transaction: t }
+          );
+          const existingPond = curPondRows[0] || null;
           const { spId: pondSpId, mgrId: pondMgrId, location: pondLocation } = await resolvePondAssignment(p, salespersonId, req.user, t, existingPond);
+          let nextPondStatus = p.status || existingPond?.status || 'active';
+          if (stockQty !== null && stockQty > 0 && nextPondStatus === 'inactive') {
+            const [fhVisits] = await sequelize.query(
+              `SELECT harvest_details FROM visits
+               WHERE (tank_id = ? OR (client_id = ? AND tank_number = ?))
+                 AND deleted_at IS NULL
+                 AND harvest_details IS NOT NULL AND harvest_details != ''`,
+              { replacements: [p.id, req.params.id, p.tank_number || pondName], transaction: t }
+            );
+            let hasFinalHarvest = false;
+            for (const fv of fhVisits) {
+              let hd = fv.harvest_details;
+              if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch (e) {} }
+              if (hd && typeof hd === 'object' && hd.final_harvest && typeof hd.final_harvest === 'object') {
+                if (Object.values(hd.final_harvest).some(val => val !== null && val !== undefined && String(val).trim() !== '')) {
+                  hasFinalHarvest = true;
+                  break;
+                }
+              }
+            }
+            if (!hasFinalHarvest) {
+              nextPondStatus = 'active';
+            }
+          }
           await sequelize.query(
             `UPDATE ponds SET pond_name=?, tank_number=?, area=?, area_acres=?, tank_size=?,
              salinity=?, soil_type=?, hatchery_name=?, brooder=?, dealer_name=?, seed_date=?,
@@ -1209,7 +1230,7 @@ const updateClient = async (req, res) => {
                 p.culture_type || null, p.water_type || p.water_source || null, p.water_source || p.water_type || null,
                 latVal, lngVal, polyCoords, p.gps_address || null,
                 pondLocation, pondSpId, pondMgrId,
-                p.status || 'active', p.remarks || null,
+                nextPondStatus, p.remarks || null,
                 ...docRepls,
                 p.id, req.params.id, req.params.id
               ],
