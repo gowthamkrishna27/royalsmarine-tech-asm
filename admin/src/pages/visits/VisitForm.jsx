@@ -55,6 +55,7 @@ export default function VisitForm() {
   const navigate = useNavigate();
   const isEdit = Boolean(id);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
 
@@ -862,6 +863,30 @@ export default function VisitForm() {
       toast.error(err.response?.data?.message || 'Failed to save visit');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteVisit = async () => {
+    if (!isEdit || !isAdmin) return;
+    if (!window.confirm('Are you sure you want to permanently delete this visit log from the database? This cannot be undone.')) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await visitApi.delete(id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['client'] }),
+        queryClient.invalidateQueries({ queryKey: ['clients-list'] }),
+        queryClient.invalidateQueries({ queryKey: ['visits'] }),
+        queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+      ]);
+      toast.success('Visit log deleted permanently');
+      navigate('/visits');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete visit log');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1729,13 +1754,28 @@ export default function VisitForm() {
         )}
 
         {/* Action Buttons */}
-        <div className="flex gap-2 justify-end pb-8">
-          <button type="button" onClick={() => navigate(-1)} className="btn-secondary btn-sm">
-            Cancel
-          </button>
-          <button type="submit" disabled={loading} className="btn-primary btn-sm">
-            {loading ? <><Spinner size="xs" /> Saving...</> : isEdit ? 'Update Visit' : 'Submit Visit'}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-8">
+          <div>
+            {isEdit && isAdmin && (
+              <button
+                type="button"
+                disabled={deleting || loading}
+                onClick={handleDeleteVisit}
+                className="btn-sm inline-flex items-center gap-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 px-3 py-1.5 text-xs font-medium cursor-pointer transition"
+              >
+                <TrashIcon className="w-4 h-4" />
+                {deleting ? 'Deleting...' : 'Delete Visit'}
+              </button>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => navigate(-1)} className="btn-secondary btn-sm">
+              Cancel
+            </button>
+            <button type="submit" disabled={loading || deleting} className="btn-primary btn-sm">
+              {loading ? <><Spinner size="xs" /> Saving...</> : isEdit ? 'Update Visit' : 'Submit Visit'}
+            </button>
+          </div>
         </div>
       </form>
     </div>
