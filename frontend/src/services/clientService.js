@@ -16,6 +16,8 @@ export const clientService = {
   deletePond: (clientId, pondId) => api.delete(`/clients/${clientId}/ponds/${pondId}`),
   getMapLocations: (params) => api.get('/clients/map-locations', { params }),
   getHarvestedTanks: (params) => api.get('/clients/harvested-tanks', { params }),
+  getSeedTanks: (params) => api.get('/clients/seed-tanks', { params }),
+  exportSeed: (params) => api.get('/clients/seed-export', { params, responseType: 'blob' }),
 };
 
 export default clientService;

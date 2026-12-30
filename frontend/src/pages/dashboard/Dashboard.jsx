@@ -78,9 +78,8 @@ function FarmersModal({ type, farmers, totalCount, searchTerm, onSearchChange, o
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg font-bold text-gray-900 truncate">{title}</h2>
-              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                isMyFarmers ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
-              }`}>
+              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${isMyFarmers ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'
+                }`}>
                 {farmers.length} of {totalCount} {farmers.length === 1 ? 'farmer' : 'farmers'}
               </span>
             </div>
@@ -149,9 +148,8 @@ function FarmersModal({ type, farmers, totalCount, searchTerm, onSearchChange, o
                         >
                           {f.company_name}
                         </Link>
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${
-                          f.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'
-                        }`}>
+                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 ${f.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'
+                          }`}>
                           {f.status || 'Active'}
                         </span>
                       </div>
@@ -422,9 +420,8 @@ function TechsModal({ techs, totalCount, searchTerm, onSearchChange, onClose }) 
                             )}
                           </div>
                         </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          tech.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                        }`}>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${tech.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                          }`}>
                           {tech.status || 'active'}
                         </span>
                       </div>
@@ -932,6 +929,15 @@ export default function Dashboard() {
           <h1 className="page-title">Dashboard</h1>
           <p className="text-sm text-gray-500">Welcome back, {user?.full_name}</p>
         </div>
+        {(role === 'sales_executive' || role === 'sales_manager') && (
+          <Link
+            to="/seed-tracker"
+            className="btn-secondary btn-sm inline-flex items-center gap-1.5 shrink-0"
+          >
+            <CircleStackIcon className="w-4 h-4 text-emerald-600" />
+            <span>Seed Tracker</span>
+          </Link>
+        )}
       </div>
 
       {role === 'sales_executive' && data && <SalesExecDashboard data={data} />}

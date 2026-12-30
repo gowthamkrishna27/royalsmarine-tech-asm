@@ -15,6 +15,7 @@ import Followups from '../pages/followups/Followups';
 import Reports from '../pages/reports/Reports';
 import TechExecReports from '../pages/reports/TechExecReports';
 import HarvestedTanks from '../pages/tanks/HarvestedTanks';
+import SeedTracker from '../pages/seed/SeedTracker';
 import ProfilePage from '../pages/profile/Profile';
 import MapPage from '../pages/map/Map';
 
@@ -44,6 +45,7 @@ export default function FieldRoutes() {
         <Route path="reports" element={<Reports />} />
         <Route path="te-reports" element={<TechExecReports />} />
         <Route path="harvested-tanks" element={<HarvestedTanks />} />
+        <Route path="seed-tracker" element={<SeedTracker />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="settings" element={<ProfilePage />} />
       </Route>
