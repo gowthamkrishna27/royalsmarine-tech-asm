@@ -379,7 +379,7 @@ export default function VisitForm() {
     }
 
     let nextPrevDateStr = samplingDetails.previous_sampling_date || '';
-    if (!prevSamplingDateManual) {
+    if (!prevSamplingDateManual || !nextPrevDateStr) {
       nextPrevDateStr = prevDateStr;
     }
 
@@ -518,10 +518,11 @@ export default function VisitForm() {
       setValue('tank_id', foundTank.id, { shouldDirty: true });
 
       const autoDoc = calcDocForDate(foundTank, visitDate);
+      const fallbackPrevDate = foundTank.seed_date ? String(foundTank.seed_date).slice(0, 10) : '';
       if (autoDoc !== '') {
         setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
         setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
-        setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setSamplingDetails(prev => ({ ...prev, doc: autoDoc, previous_sampling_date: fallbackPrevDate }));
         setFinalHarvest(prev => {
           const fhDoc = calcDocForDate(foundTank, prev.date || visitDate);
           return fhDoc !== '' ? { ...prev, doc: fhDoc } : prev;
@@ -533,7 +534,7 @@ export default function VisitForm() {
       } else {
         setWaterQuality(prev => ({ ...prev, doc: '' }));
         setFeedingDetails(prev => ({ ...prev, doc: '' }));
-        setSamplingDetails(prev => ({ ...prev, doc: '' }));
+        setSamplingDetails(prev => ({ ...prev, doc: '', previous_sampling_date: fallbackPrevDate }));
         setFinalHarvest(prev => ({ ...prev, doc: '' }));
       }
 
@@ -578,6 +579,8 @@ export default function VisitForm() {
         setValue('tank_number', '');
         setValue('tank_id', null);
         setPreviousPartialHarvests([]);
+        setPrevSamplingDateManual(false);
+        setSamplingDetails(prev => ({ ...prev, previous_sampling_date: '', duration_days: '', previous_abw: '', growth_increment: '' }));
       }
     }
     prevClientIdRef.current = clientId;
