@@ -59,6 +59,7 @@ export default function VisitForm() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(null);
+  const [prevSamplingDateManual, setPrevSamplingDateManual] = useState(false);
 
   // 3. Water Quality state
   const [waterQuality, setWaterQuality] = useState({
@@ -210,6 +211,9 @@ export default function VisitForm() {
       }
       if (existingVisit.sampling_details) {
         setSamplingDetails(prev => ({ ...prev, ...existingVisit.sampling_details }));
+        if (existingVisit.sampling_details.previous_sampling_date) {
+          setPrevSamplingDateManual(true);
+        }
       }
       if (existingVisit.disease_details) {
         const dd = existingVisit.disease_details;
@@ -374,10 +378,15 @@ export default function VisitForm() {
       }
     }
 
+    let nextPrevDateStr = samplingDetails.previous_sampling_date || '';
+    if (!prevSamplingDateManual) {
+      nextPrevDateStr = prevDateStr;
+    }
+
     let nextDuration = '';
-    if (visitDate && prevDateStr) {
+    if (visitDate && nextPrevDateStr) {
       const curD = new Date(`${String(visitDate).slice(0, 10)}T00:00:00Z`);
-      const prevD = new Date(`${prevDateStr}T00:00:00Z`);
+      const prevD = new Date(`${String(nextPrevDateStr).slice(0, 10)}T00:00:00Z`);
       if (!Number.isNaN(curD.getTime()) && !Number.isNaN(prevD.getTime())) {
         nextDuration = String(Math.max(0, Math.floor((curD.getTime() - prevD.getTime()) / 86400000)));
       }
@@ -412,7 +421,7 @@ export default function VisitForm() {
 
     setSamplingDetails(prev => {
       if (
-        prev.previous_sampling_date === prevDateStr &&
+        prev.previous_sampling_date === nextPrevDateStr &&
         prev.duration_days === nextDuration &&
         prev.previous_abw === prevAbwStr &&
         prev.growth_increment === nextGrowth &&
@@ -425,7 +434,7 @@ export default function VisitForm() {
       }
       return {
         ...prev,
-        previous_sampling_date: prevDateStr,
+        previous_sampling_date: nextPrevDateStr,
         duration_days: nextDuration,
         previous_abw: prevAbwStr,
         growth_increment: nextGrowth,
@@ -435,7 +444,7 @@ export default function VisitForm() {
         estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount, selectedTank, priorSamplingVisits, visitDate, isEdit, id]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.previous_sampling_date, prevSamplingDateManual, totalSeedCount, selectedTank, priorSamplingVisits, visitDate, isEdit, id]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -501,6 +510,7 @@ export default function VisitForm() {
   // Handle Tank selection and auto-calculate DOC & Seed Qty
   const handleTankSelection = (chosenTankNum) => {
     setValue('tank_number', chosenTankNum, { shouldDirty: true, shouldValidate: true });
+    setPrevSamplingDateManual(false);
 
     const foundTank = findTankInPonds(selectedClient?.ponds, chosenTankNum);
 
@@ -1798,6 +1808,17 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
+                  <label className="label text-[11px] mb-1">Previous ABW (g) (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.previous_abw !== '' && samplingDetails.previous_abw !== null && samplingDetails.previous_abw !== undefined ? samplingDetails.previous_abw : ''}
+                    placeholder="0 for first sampling"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                  />
+                </div>
+                <div>
                   <label className="label text-[11px] mb-1">DOC</label>
                   <input
                     type="number"
@@ -1810,35 +1831,26 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Previous Sampling Date (Auto)</label>
+                  <label className="label text-[11px] mb-1">Previous Date</label>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
+                    type="date"
                     value={samplingDetails.previous_sampling_date || ''}
-                    placeholder={watchedTankNumber ? 'No seed date set' : 'Select farmer & tank'}
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                    onChange={e => {
+                      const val = e.target.value;
+                      setPrevSamplingDateManual(Boolean(val));
+                      setSamplingDetails(p => ({ ...p, previous_sampling_date: val }));
+                    }}
+                    className="input text-xs py-1 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Duration Between Samplings (Days)</label>
+                  <label className="label text-[11px] mb-1">Duration (Days)</label>
                   <input
                     type="text"
                     readOnly
                     tabIndex={-1}
                     value={samplingDetails.duration_days !== '' && samplingDetails.duration_days !== null && samplingDetails.duration_days !== undefined ? `${samplingDetails.duration_days} days` : ''}
                     placeholder="Auto (Date − Prev Date)"
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
-                  />
-                </div>
-                <div>
-                  <label className="label text-[11px] mb-1">Previous Sampling ABW (g) (Auto)</label>
-                  <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
-                    value={samplingDetails.previous_abw !== '' && samplingDetails.previous_abw !== null && samplingDetails.previous_abw !== undefined ? samplingDetails.previous_abw : ''}
-                    placeholder="0 for first sampling"
                     className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>

@@ -470,14 +470,17 @@ const createVisit = async (req, res) => {
             visitDate: visit_date,
             transaction: t,
           });
-      const autoPrevSamplingDate = await computePreviousSamplingDate({
-        tankId: tank_id,
-        clientId: client_id,
-        tankNumber: tank_number,
-        visitDate: visit_date,
-        hasSampling,
-        transaction: t,
-      });
+      const hasManualPrevDate = normalizedSampling.previous_sampling_date !== undefined && normalizedSampling.previous_sampling_date !== null && String(normalizedSampling.previous_sampling_date).trim() !== '';
+      const autoPrevSamplingDate = hasManualPrevDate
+        ? String(normalizedSampling.previous_sampling_date).slice(0, 10)
+        : await computePreviousSamplingDate({
+            tankId: tank_id,
+            clientId: client_id,
+            tankNumber: tank_number,
+            visitDate: visit_date,
+            hasSampling,
+            transaction: t,
+          });
       normalizedSampling = {
         ...normalizedSampling,
         doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
@@ -833,14 +836,17 @@ const updateVisit = async (req, res) => {
             tankNumber: tank_number || visit.tank_number,
             visitDate: visit_date || visit.visit_date,
           });
-      const autoPrevSamplingDate = await computePreviousSamplingDate({
-        tankId: tank_id || visit.tank_id,
-        clientId: visit.client_id,
-        tankNumber: tank_number || visit.tank_number,
-        visitDate: visit_date || visit.visit_date,
-        excludeVisitId: req.params.id,
-        hasSampling,
-      });
+      const hasManualPrevDate = normalizedSampling.previous_sampling_date !== undefined && normalizedSampling.previous_sampling_date !== null && String(normalizedSampling.previous_sampling_date).trim() !== '';
+      const autoPrevSamplingDate = hasManualPrevDate
+        ? String(normalizedSampling.previous_sampling_date).slice(0, 10)
+        : await computePreviousSamplingDate({
+            tankId: tank_id || visit.tank_id,
+            clientId: visit.client_id,
+            tankNumber: tank_number || visit.tank_number,
+            visitDate: visit_date || visit.visit_date,
+            excludeVisitId: req.params.id,
+            hasSampling,
+          });
       normalizedSampling = {
         ...normalizedSampling,
         doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
