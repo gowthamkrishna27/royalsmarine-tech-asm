@@ -232,10 +232,10 @@ export default function FcrTracker() {
           const fh = t.final_harvest || {};
           const lf = t.latest_feeding || {};
           const hDoc = t.harvest_doc || fh.doc || t.current_doc || '';
-          const fcr = fh.fcr || t.fcr || lf.fcr || '';
+          const fcr = t.fcr || fh.fcr || lf.fcr || '';
           const abw = fh.abw || t.abw || lf.abw || '';
-          const biomass = fh.total_biomass || fh.harvested_biomass || t.total_biomass || '';
-          const survival = fh.survival_rate || t.survival_rate || '';
+          const biomass = t.total_biomass || fh.total_biomass || fh.harvested_biomass || '';
+          const survival = t.survival_rate || fh.survival_rate || '';
           const hDate = fh.date || t.harvest_date || '';
           const area = Number(t.area_acres || t.area || 0).toFixed(2);
 
@@ -578,10 +578,12 @@ function TankModal({ tank, onClose }) {
   const fh = tank.final_harvest || tank.harvest_info?.final_harvest || {};
   const lf = tank.latest_feeding || {};
   const harvestDoc = tank.harvest_doc || fh.doc || tank.current_doc;
-  const fcrVal = fh.fcr || tank.fcr || lf.fcr;
+  const fcrVal = tank.fcr || fh.fcr || lf.fcr;
   const abwVal = fh.abw || tank.abw || lf.abw;
-  const biomassVal = fh.total_biomass || fh.harvested_biomass || tank.total_biomass;
-  const survivalVal = fh.survival_rate || tank.survival_rate;
+  const biomassVal = tank.total_biomass || fh.total_biomass || fh.harvested_biomass;
+  const rawSurvival = tank.survival_rate || fh.survival_rate;
+  const survivalNum = rawSurvival !== null && rawSurvival !== undefined ? parseFloat(String(rawSurvival).replace(/%/g, '').trim()) : NaN;
+  const survivalVal = Number.isFinite(survivalNum) ? `${survivalNum.toFixed(1)}%` : null;
   const harvestDate = fh.date || tank.harvest_date;
 
   const modalContent = (

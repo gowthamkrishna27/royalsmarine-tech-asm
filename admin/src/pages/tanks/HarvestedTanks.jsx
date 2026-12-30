@@ -940,12 +940,15 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
   const finalBiomassNum = parseFloat(finalBiomass || 0) || 0;
   const totalBiomassAll = partialBiomassSum + finalBiomassNum;
 
-  // Sum feed from all partial harvests (from the partial row or its attached visit, without double-counting a visit)
-  const countedPartialFeedVisitIds = new Set();
+  // Sum direct per-partial feed fields only (avoid double-counting cumulative visit_feed snapshots)
   const partialFeedSum = partials.reduce((sum, p) => {
     const directFeed = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
-    if (directFeed > 0) return sum + directFeed;
-    if (p.visit_id && String(p.visit_id) !== String(finalH?.visit_id || '') && !countedPartialFeedVisitIds.has(String(p.visit_id))) {
+    return sum + (directFeed > 0 ? directFeed : 0);
+  }, 0);
+  let finalFeedNum = parseFloat(finalFeed || 0) || 0;
+  if (finalFeedNum <= 0 && partialFeedSum <= 0) {
+    for (const p of partials) {
+      if (!p.visit_id) continue;
       const pVisit = visits.find((v) => String(v.id) === String(p.visit_id));
       const visitFeed = parseFloat(
         pVisit?.harvest_details?.derived?.total_feed
@@ -953,14 +956,9 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
         || pVisit?.feeding_details?.total_feed
         || 0
       ) || 0;
-      if (visitFeed > 0) {
-        countedPartialFeedVisitIds.add(String(p.visit_id));
-        return sum + visitFeed;
-      }
+      if (visitFeed > finalFeedNum) finalFeedNum = visitFeed;
     }
-    return sum;
-  }, 0);
-  const finalFeedNum = parseFloat(finalFeed || 0) || 0;
+  }
   const totalFeedAll = partialFeedSum + finalFeedNum;
 
   const combinedFcr = totalFeedAll > 0 && totalBiomassAll > 0
