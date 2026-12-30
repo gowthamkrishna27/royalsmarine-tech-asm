@@ -17,9 +17,9 @@ const BASE_HEADERS = [
   'Brand Name',
   'Water Source',
   'Salinity',
-  'Pond\n No. ',
+  'Pond No.',
   'Pond Area (Acres)',
-  'Date of Stocking ',
+  'Date of Stocking',
   'No. of Seed Stocked (Laksh)',
   'Stocking density (Pcs/sqm)',
 ];
@@ -224,7 +224,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
   headers.push(
     'Total Quantity Harvested (Kgs)',
     'Cumulative Feed Consumption (Kgs)',
-    ' FCR',
+    'FCR',
     'Total No. Harvested',
     'Survival (%)'
   );
@@ -297,11 +297,12 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     ws.getCell(3, c).border = THIN_BORDER;
   }
 
-  // Row 4: Column headers
-  const headerRow = ws.addRow(headers);
+  // Row 4: Column headers (explicitly set each cell value & style so no header is ever blank)
+  const headerRow = ws.getRow(4);
   headerRow.height = 42;
   for (let c = 1; c <= totalCols; c += 1) {
     const cell = headerRow.getCell(c);
+    cell.value = headers[c - 1];
     cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     cell.border = THIN_BORDER;
@@ -399,9 +400,9 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
       rowValues.push(
         pDate || '',
-        { formula: `IFERROR((${dCol}${excelRowIdx}-L${excelRowIdx}),0)`, result: pDocVal },
-        pCount || '',
-        pQty || '',
+        { formula: `IF(OR(${dCol}${excelRowIdx}="",L${excelRowIdx}=""),0,IFERROR((${dCol}${excelRowIdx}-L${excelRowIdx}),0))`, result: pDocVal },
+        pCount || 0,
+        pQty || 0,
         { formula: `IFERROR((${cCol}${excelRowIdx}*${qCol}${excelRowIdx}),0)`, result: pSeedVal }
       );
     }
@@ -424,9 +425,9 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
     rowValues.push(
       finalDate || '',
-      { formula: `IFERROR((${fDateCol}${excelRowIdx}-L${excelRowIdx}),0)`, result: finalDocVal },
-      finalCount || '',
-      finalQty || '',
+      { formula: `IF(OR(${fDateCol}${excelRowIdx}="",L${excelRowIdx}=""),0,IFERROR((${fDateCol}${excelRowIdx}-L${excelRowIdx}),0))`, result: finalDocVal },
+      finalCount || 0,
+      finalQty || 0,
       { formula: `IFERROR((${fQtyCol}${excelRowIdx}*${fCountCol}${excelRowIdx}),0)`, result: finalSeedVal }
     );
 
@@ -442,10 +443,37 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     const fcrVal = cumFeedVal > 0 && totalQtyVal > 0
       ? Number((cumFeedVal / totalQtyVal).toFixed(4))
       : (parseFloat(r.pond_fcr) || 0);
+    const rawFcr =
+      finalHarvest?.fcr ??
+      finalHarvest?.derived?.fcr ??
+      r.pond_fcr ??
+      '';
+    const fcrEntry = (
+      rawFcr !== '' &&
+      rawFcr !== null &&
+      rawFcr !== undefined &&
+      String(rawFcr).trim() !== '—' &&
+      Number.isFinite(parseFloat(rawFcr))
+    )
+      ? Number(parseFloat(rawFcr).toFixed(2))
+      : '';
     const totalNoHarvestedVal = partialSeedSum + finalSeedVal;
-    const survivalVal = totalNoHarvestedVal > 0 && seedStocked > 0
-      ? Number(((totalNoHarvestedVal / seedStocked) * 100).toFixed(1))
-      : 0;
+    const rawSurvival =
+      finalHarvest?.survival_rate ??
+      finalHarvest?.survival ??
+      finalHarvest?.derived?.survival_percentage ??
+      finalHarvest?.derived?.survival ??
+      '';
+    const cleanedSurvival = rawSurvival !== '' && rawSurvival !== null && rawSurvival !== undefined
+      ? String(rawSurvival).replace(/%/g, '').trim()
+      : '';
+    const survivalEntry = (
+      cleanedSurvival !== '' &&
+      cleanedSurvival !== '—' &&
+      Number.isFinite(parseFloat(cleanedSurvival))
+    )
+      ? Number(parseFloat(cleanedSurvival).toFixed(2))
+      : '';
 
     const tQtyCol = colToLetter(totalStartCol);
     const tFeedCol = colToLetter(totalStartCol + 1);
@@ -454,9 +482,9 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     rowValues.push(
       { formula: `IFERROR((${qtyFormulaRefs.join('+')}),0)`, result: totalQtyVal },
       cumFeedVal || '',
-      { formula: `IFERROR((${tFeedCol}${excelRowIdx}/${tQtyCol}${excelRowIdx}),0)`, result: fcrVal },
+      fcrEntry,
       { formula: `IFERROR((${seedFormulaRefs.join('+')}),0)`, result: totalNoHarvestedVal },
-      { formula: `IFERROR(((${tSeedCol}${excelRowIdx}/M${excelRowIdx})*100),0)`, result: survivalVal }
+      survivalEntry
     );
 
     const soilType = r.soil_type || '';
@@ -465,9 +493,9 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
     const dataRow = ws.addRow(rowValues);
 
-    // Number & date formats
+    // Number & date formats (only apply date format to actual Date values so 0 displays as 0)
     dateCols.forEach((c) => {
-      if (dataRow.getCell(c).value) dataRow.getCell(c).numFmt = 'm/d/yyyy';
+      if (dataRow.getCell(c).value instanceof Date) dataRow.getCell(c).numFmt = 'm/d/yyyy';
     });
     intCols.forEach((c) => {
       dataRow.getCell(c).numFmt = '0';
@@ -475,8 +503,8 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     decimal2Cols.forEach((c) => {
       dataRow.getCell(c).numFmt = '0.00';
     });
-    // Survival (%) with 1 decimal place
-    dataRow.getCell(totalStartCol + 4).numFmt = '0.0';
+    // Survival (%) preserving decimals (e.g. 86.4)
+    dataRow.getCell(totalStartCol + 4).numFmt = '0.##';
 
     // Borders & yellow formula column fills
     for (let c = 1; c <= totalCols; c += 1) {
@@ -497,13 +525,12 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
   const widths = [...baseWidths];
   for (let i = 0; i < maxPartials; i += 1) widths.push(...groupWidths);
   widths.push(...groupWidths); // Final Harvest
-  widths.push(16, 18, 10, 15, 12); // Total Material
-  widths.push(12, 22); // Soil Type, Remarks
+  widths.push(16, 18, 12, 16, 14); // Total Material
+  widths.push(14, 24); // Soil Type, Remarks
   widths.forEach((w, idx) => {
     ws.getColumn(idx + 1).width = w;
   });
 
-  ws.views = [{ state: 'frozen', ySplit: 4 }];
   return ws;
 };
 
