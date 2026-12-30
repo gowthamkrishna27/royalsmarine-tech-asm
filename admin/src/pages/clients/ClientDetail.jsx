@@ -386,7 +386,9 @@ export default function ClientDetail() {
                     <Link to={`/visits/${v.id}`} className="text-sm font-medium text-gray-800 hover:text-blue-600">
                       {v.meeting_type?.replace(/_/g, ' ') || 'Visit'}
                     </Link>
-                    <p className="text-xs text-gray-500">{v.visit_date} · {v.person_met || 'Farmer'}</p>
+                    <p className="text-xs text-gray-500">
+                      {v.visit_date} · {v.person_met || 'Farmer'}{v.tank_number ? ` · ${v.tank_number}` : ''}
+                    </p>
                   </div>
                   <Link to={`/visits/${v.id}`} className="text-xs text-blue-600 hover:underline font-medium">
                     View
