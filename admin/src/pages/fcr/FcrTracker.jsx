@@ -491,7 +491,13 @@ export default function FcrTracker() {
                   const survivalNum = rawSurvival !== null && rawSurvival !== undefined ? parseFloat(String(rawSurvival).replace(/%/g, '').trim()) : NaN;
                   const hasValidSurvival = Number.isFinite(survivalNum);
                   const survivalVal = hasValidSurvival ? `${survivalNum.toFixed(1)}%` : null;
-                  const isSurvivalOver100 = hasValidSurvival && survivalNum > 100;
+                  const survivalColorClass = !hasValidSurvival
+                    ? 'text-gray-400'
+                    : survivalNum < 50
+                      ? 'text-red-600 font-semibold'
+                      : survivalNum <= 100
+                        ? 'text-blue-600 font-medium'
+                        : 'text-emerald-600 font-semibold';
                   const harvestDate = fh.date || tank.harvest_date;
 
                   return (
@@ -536,13 +542,8 @@ export default function FcrTracker() {
                       <td className="py-2.5 px-3 tabular-nums text-gray-700 font-medium">
                         {biomassVal ? `${Math.round(parseFloat(biomassVal)).toLocaleString()} kg` : '—'}
                       </td>
-                      <td className={`py-2.5 px-3 tabular-nums font-medium ${isSurvivalOver100 ? 'text-red-600 font-semibold' : 'text-emerald-700'}`}>
-                        {survivalVal ? (
-                          <span className="inline-flex items-center gap-1">
-                            {survivalVal}
-                            {isSurvivalOver100 && <span className="inline-block w-2 h-2 rounded-full bg-red-600" title="Survival exceeds 100%" />}
-                          </span>
-                        ) : '—'}
+                      <td className={`py-2.5 px-3 tabular-nums ${survivalColorClass}`}>
+                        {survivalVal || '—'}
                       </td>
                       <td className="py-2.5 px-3 text-[11px] text-gray-600">
                         {harvestDate ? String(harvestDate).slice(0, 10) : '—'}

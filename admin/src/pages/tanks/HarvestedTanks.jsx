@@ -1093,7 +1093,13 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
   const combinedSurvivalDisplay = !Number.isNaN(computedSurvivalNum)
     ? `${computedSurvivalNum.toFixed(1)}%`
     : (finalH?.survival_rate ? `${finalH.survival_rate}%` : '-');
-  const isSurvivalOver100 = !Number.isNaN(computedSurvivalNum) && computedSurvivalNum > 100;
+  const survivalColorClass = Number.isNaN(computedSurvivalNum)
+    ? 'text-gray-900'
+    : computedSurvivalNum < 50
+      ? 'text-red-600'
+      : computedSurvivalNum <= 100
+        ? 'text-blue-600'
+        : 'text-emerald-600';
 
   const combinedSummarySection = (totalBiomassAll > 0 || totalFeedAll > 0 || combinedFcr || combinedSurvivalDisplay !== '-') ? (
     <div className="border border-blue-200 rounded-xl p-4 space-y-2.5 bg-blue-50/40">
@@ -1122,11 +1128,10 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
           </span>
         </div>
         <div className="p-2.5 rounded-lg bg-white border border-blue-100">
-          <span className="text-[10px] text-gray-500 block font-medium inline-flex items-center justify-center gap-1">
+          <span className="text-[10px] text-gray-500 block font-medium">
             Survival
-            {isSurvivalOver100 && <span className="inline-block w-2 h-2 rounded-full bg-red-600" title="Survival exceeds 100%" />}
           </span>
-          <span className={`text-sm font-bold font-mono block ${isSurvivalOver100 ? 'text-red-600' : 'text-emerald-700'}`}>
+          <span className={`text-sm font-bold font-mono block ${survivalColorClass}`}>
             {combinedSurvivalDisplay}
           </span>
         </div>

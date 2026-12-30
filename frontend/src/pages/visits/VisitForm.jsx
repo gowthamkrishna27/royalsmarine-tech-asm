@@ -1673,7 +1673,7 @@ export default function VisitForm() {
                   <div>FCR: <span className="font-semibold text-emerald-700 font-mono font-bold">{harvestDerived.fcr}</span></div>
                   <div>Total Count: <span className="font-semibold text-gray-900 font-mono">{harvestDerived.totalCount}</span></div>
                   <div>Harvested Seed: <span className="font-semibold text-indigo-700 font-mono">{harvestDerived.harvestedSeed}</span></div>
-                  <div>Survival: <span className={`font-semibold font-mono ${parseFloat(harvestDerived.survival) > 100 ? 'text-red-600' : 'text-gray-900'}`}>{harvestDerived.survival}</span>{parseFloat(harvestDerived.survival) > 100 && <span className="ml-1 inline-block w-2 h-2 rounded-full bg-red-600 align-middle" title="Survival exceeds 100%" />}</div>
+                  <div>Survival: <span className={`font-semibold font-mono ${isNaN(parseFloat(harvestDerived.survival)) ? 'text-gray-900' : parseFloat(harvestDerived.survival) < 50 ? 'text-red-600' : parseFloat(harvestDerived.survival) <= 100 ? 'text-blue-600' : 'text-emerald-600'}`}>{harvestDerived.survival}</span></div>
                 </div>
               </div>
             </div>
