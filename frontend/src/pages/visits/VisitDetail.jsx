@@ -272,7 +272,7 @@ export default function VisitDetail() {
                 </span>
               </div>
               <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200">
-                <span className="text-emerald-700 block text-[11px] font-semibold">Estimated FCR</span>
+                <span className="text-emerald-700 block text-[11px] font-semibold">Approx FCR</span>
                 <span className="text-sm sm:text-base font-bold text-emerald-900 font-mono mt-0.5 block">
                   {sd.estimated_fcr !== '' && sd.estimated_fcr !== null && sd.estimated_fcr !== undefined ? sd.estimated_fcr : '—'}
                 </span>

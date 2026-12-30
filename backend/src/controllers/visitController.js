@@ -706,10 +706,8 @@ const updateVisit = async (req, res) => {
 
     const visit = visits[0];
     const isAdminUser = ['super_admin', 'admin'].includes(req.user.role);
-    if (req.user.role === 'management') {
-      if (visit.salesperson_id !== req.user.id) {
-        return sendError(res, 'Management users cannot edit visits submitted by technical executives or ASMs. View only.', 403);
-      }
+    if (!isAdminUser) {
+      return sendError(res, 'Only admins can edit visit logs.', 403);
     }
     if (req.user.role === 'sales_executive') {
       if (visit.salesperson_id !== req.user.id) return sendError(res, 'Access denied: not your visit', 403);

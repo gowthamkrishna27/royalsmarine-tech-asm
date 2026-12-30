@@ -60,6 +60,7 @@ export default function VisitForm() {
   const [gpsCoords, setGpsCoords] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(null);
   const [prevSamplingDateManual, setPrevSamplingDateManual] = useState(false);
+  const [prevAbwManual, setPrevAbwManual] = useState(false);
 
   // 3. Water Quality state
   const [waterQuality, setWaterQuality] = useState({
@@ -214,6 +215,9 @@ export default function VisitForm() {
         if (existingVisit.sampling_details.previous_sampling_date) {
           setPrevSamplingDateManual(true);
         }
+        if (existingVisit.sampling_details.previous_abw !== undefined && existingVisit.sampling_details.previous_abw !== null && String(existingVisit.sampling_details.previous_abw).trim() !== '') {
+          setPrevAbwManual(true);
+        }
       }
       if (existingVisit.disease_details) {
         const dd = existingVisit.disease_details;
@@ -259,7 +263,7 @@ export default function VisitForm() {
     return () => clearInterval(interval);
   }, [isEdit, existingVisit]);
 
-  const isLocked = isEdit && secondsLeft !== null && (secondsLeft <= 0 || existingVisit?.approval_status === 'approved');
+  const isLocked = isEdit && !isAdmin;
 
   // Pre-fill farmer from URL query parameter (e.g. from Map 1-Tap Log Visit)
   const paramClientId = searchParams.get('clientId');
@@ -392,27 +396,50 @@ export default function VisitForm() {
       }
     }
 
-    const prevAbwVal = prevAbwStr !== '' ? parseFloat(prevAbwStr) : NaN;
+    let nextPrevAbwStr = samplingDetails.previous_abw ?? '';
+    if (!prevAbwManual) {
+      nextPrevAbwStr = prevAbwStr;
+    }
+
+    const prevAbwVal = nextPrevAbwStr !== '' ? parseFloat(nextPrevAbwStr) : NaN;
     const nextGrowth = (!Number.isNaN(abwVal) && !Number.isNaN(prevAbwVal))
       ? (abwVal - prevAbwVal).toFixed(2)
       : '';
 
+    const partialBiomassSum = previousPartialHarvests.reduce((sum, p) => {
+      const b = parseFloat(p?.harvested_biomass || p?.harvested_quantity || p?.biomass || 0);
+      return sum + (!Number.isNaN(b) && b > 0 ? b : 0);
+    }, 0);
+
     const baseChartFeed = samplingDetails.present_abw ? getCumulativeFeedFromChart(samplingDetails.present_abw) : '';
     const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
     const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
-    const chartFeedVal = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+    const rawChartFeedVal = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
       ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal)
+      : null;
+    const chartFeedVal = rawChartFeedVal !== null
+      ? Math.max(0, rawChartFeedVal - partialBiomassSum)
       : null;
     const nextChartFeed = chartFeedVal !== null ? chartFeedVal.toFixed(2) : '';
 
-    const biomassVal = (!Number.isNaN(abwVal) && abwVal > 0 && totalSeedCount)
-      ? (abwVal * totalSeedCount) / 1000
+    const partialSeedSum = previousPartialHarvests.reduce((sum, p) => {
+      const explicitSeed = parseFloat(p?.seed_harvested);
+      if (!Number.isNaN(explicitSeed) && explicitSeed > 0) return sum + Math.round(explicitSeed);
+      const pQty = parseFloat(p?.harvested_quantity || p?.harvested_biomass || p?.biomass || 0);
+      const pCnt = parseFloat(p?.count || 0);
+      return sum + (!Number.isNaN(pQty) && pQty > 0 && !Number.isNaN(pCnt) && pCnt > 0 ? Math.round(pQty * pCnt) : 0);
+    }, 0);
+    const liveSeedCount = totalSeedCount ? Math.max(0, totalSeedCount - partialSeedSum) : null;
+
+    const biomassVal = (!Number.isNaN(abwVal) && abwVal > 0 && liveSeedCount !== null)
+      ? (liveSeedCount * abwVal) / 1000
       : null;
     const nextBiomass = biomassVal !== null ? biomassVal.toFixed(2) : '';
 
     const feedVal = parseFloat(samplingDetails.cumulative_feed_consumption);
-    const nextFcr = (!Number.isNaN(feedVal) && feedVal >= 0 && biomassVal !== null && biomassVal > 0)
-      ? (feedVal / biomassVal).toFixed(2)
+    const totalSamplingBiomass = biomassVal !== null ? biomassVal + partialBiomassSum : null;
+    const nextFcr = (!Number.isNaN(feedVal) && feedVal >= 0 && totalSamplingBiomass !== null && totalSamplingBiomass > 0)
+      ? (feedVal / totalSamplingBiomass).toFixed(2)
       : '';
 
     const nextSurvivalPct = (!Number.isNaN(feedVal) && feedVal >= 0 && chartFeedVal !== null && chartFeedVal > 0)
@@ -423,7 +450,7 @@ export default function VisitForm() {
       if (
         prev.previous_sampling_date === nextPrevDateStr &&
         prev.duration_days === nextDuration &&
-        prev.previous_abw === prevAbwStr &&
+        prev.previous_abw === nextPrevAbwStr &&
         prev.growth_increment === nextGrowth &&
         prev.cumulative_feed_chart === nextChartFeed &&
         prev.biomass === nextBiomass &&
@@ -436,7 +463,7 @@ export default function VisitForm() {
         ...prev,
         previous_sampling_date: nextPrevDateStr,
         duration_days: nextDuration,
-        previous_abw: prevAbwStr,
+        previous_abw: nextPrevAbwStr,
         growth_increment: nextGrowth,
         cumulative_feed_chart: nextChartFeed,
         biomass: nextBiomass,
@@ -444,7 +471,7 @@ export default function VisitForm() {
         estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.previous_sampling_date, prevSamplingDateManual, totalSeedCount, selectedTank, priorSamplingVisits, visitDate, isEdit, id]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.previous_sampling_date, prevSamplingDateManual, samplingDetails.previous_abw, prevAbwManual, totalSeedCount, selectedTank, priorSamplingVisits, previousPartialHarvests, visitDate, isEdit, id]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -511,6 +538,7 @@ export default function VisitForm() {
   const handleTankSelection = (chosenTankNum) => {
     setValue('tank_number', chosenTankNum, { shouldDirty: true, shouldValidate: true });
     setPrevSamplingDateManual(false);
+    setPrevAbwManual(false);
 
     const foundTank = findTankInPonds(selectedClient?.ponds, chosenTankNum);
 
@@ -580,6 +608,7 @@ export default function VisitForm() {
         setValue('tank_id', null);
         setPreviousPartialHarvests([]);
         setPrevSamplingDateManual(false);
+        setPrevAbwManual(false);
         setSamplingDetails(prev => ({ ...prev, previous_sampling_date: '', duration_days: '', previous_abw: '', growth_increment: '' }));
       }
     }
@@ -1785,8 +1814,15 @@ export default function VisitForm() {
                       const baseChartFeed = nextAbw ? getCumulativeFeedFromChart(nextAbw) : '';
                       const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
                       const seedLakhs = totalSeedCount ? totalSeedCount / 100000 : null;
-                      const nextChartFeed = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
-                        ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal).toFixed(2)
+                      const rawChartFeed = (baseChartFeedVal !== null && !Number.isNaN(baseChartFeedVal))
+                        ? (seedLakhs ? baseChartFeedVal * seedLakhs : baseChartFeedVal)
+                        : null;
+                      const partialBioSum = previousPartialHarvests.reduce((sum, p) => {
+                        const b = parseFloat(p?.harvested_biomass || p?.harvested_quantity || p?.biomass || 0);
+                        return sum + (!Number.isNaN(b) && b > 0 ? b : 0);
+                      }, 0);
+                      const nextChartFeed = rawChartFeed !== null
+                        ? Math.max(0, rawChartFeed - partialBioSum).toFixed(2)
                         : '';
                       setSamplingDetails(p => ({
                         ...p,
@@ -1811,14 +1847,19 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Previous ABW (g) (Auto)</label>
+                  <label className="label text-[11px] mb-1">Previous ABW (g)</label>
                   <input
-                    type="text"
-                    readOnly
-                    tabIndex={-1}
+                    type="number"
+                    step="0.01"
+                    min="0"
                     value={samplingDetails.previous_abw !== '' && samplingDetails.previous_abw !== null && samplingDetails.previous_abw !== undefined ? samplingDetails.previous_abw : ''}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setPrevAbwManual(val !== '');
+                      setSamplingDetails(p => ({ ...p, previous_abw: val }));
+                    }}
                     placeholder="0 for first sampling"
-                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                    className="input text-xs py-1 font-mono"
                   />
                 </div>
                 <div>
@@ -1908,12 +1949,12 @@ export default function VisitForm() {
                     readOnly
                     tabIndex={-1}
                     value={samplingDetails.biomass ?? ''}
-                    placeholder={totalSeedCount ? 'Auto ((ABW × Seed) / 1000)' : (watchedTankNumber ? 'No seed qty set for tank' : 'Select farmer & tank')}
+                    placeholder={totalSeedCount ? 'Auto ((Live Seed × ABW) / 1000)' : (watchedTankNumber ? 'No seed qty set for tank' : 'Select farmer & tank')}
                     className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Estimated FCR (Auto)</label>
+                  <label className="label text-[11px] mb-1">Approx FCR (Auto)</label>
                   <input
                     type="text"
                     readOnly

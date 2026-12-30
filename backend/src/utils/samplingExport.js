@@ -241,7 +241,10 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
       || (prevEntry?.visit_date ? toExcelDate(prevEntry.visit_date) : stockingDate);
     const presentSamplingDate = toExcelDate(curDateStr);
 
-    const prevAbw = prevEntry ? toNumOrNull(prevEntry.abw) : 0;
+    const manualPrevAbw = toNumOrNull(sd?.previous_abw);
+    const prevAbw = manualPrevAbw !== null
+      ? manualPrevAbw
+      : (prevEntry ? toNumOrNull(prevEntry.abw) : 0);
     const presentAbw = toNumOrNull(sd?.present_abw ?? sd?.abw ?? fd?.abw ?? sv.pond_abw);
     const enteredCount = toNumOrNull(sd?.count);
     const enteredDoc = toNumOrNull(sd?.doc ?? fd?.doc ?? sv.pond_doc);
