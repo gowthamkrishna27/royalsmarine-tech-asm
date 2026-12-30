@@ -93,7 +93,7 @@ export default function Visits() {
                         <td><Badge color="blue">{MEETING_TYPES.find(t => t.value === v.meeting_type)?.label || v.meeting_type}</Badge></td>
                         <td>
                           <Link to={`/visits/${v.id}`} className="text-blue-600 text-xs hover:underline">
-                            {v.is_editable ? 'Edit' : 'View'}
+                            View
                           </Link>
                         </td>
                       </tr>
@@ -111,7 +111,7 @@ export default function Visits() {
                         <p className="text-xs text-gray-500 mt-0.5">{v.visit_date} · {v.salesperson_name}</p>
                       </div>
                       <Link to={`/visits/${v.id}`} className="text-blue-600 text-xs hover:underline shrink-0">
-                        {v.is_editable ? 'Edit' : 'View Details'}
+                        View Details
                       </Link>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">

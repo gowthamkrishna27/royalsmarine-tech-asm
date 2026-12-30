@@ -10,6 +10,7 @@ import ClientDetail from '../pages/clients/ClientDetail';
 import ClientForm from '../pages/clients/ClientForm';
 import Visits from '../pages/visits/Visits';
 import VisitForm from '../pages/visits/VisitForm';
+import VisitDetail from '../pages/visits/VisitDetail';
 import Followups from '../pages/followups/Followups';
 import Reports from '../pages/reports/Reports';
 import TechExecReports from '../pages/reports/TechExecReports';
@@ -36,7 +37,7 @@ export default function FieldRoutes() {
 
         <Route path="visits" element={<Visits />} />
         <Route path="visits/new" element={<VisitForm />} />
-        <Route path="visits/:id" element={<VisitForm />} />
+        <Route path="visits/:id" element={<VisitDetail />} />
 
         <Route path="followups" element={<Followups />} />
 
