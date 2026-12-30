@@ -3259,6 +3259,15 @@ const getSeedTanksData = async (query = {}, user = {}) => {
     replacements.push(farmer_id);
   }
 
+  const selectedTechId = query.tech_id || query.salesperson_id;
+  if (selectedTechId) {
+    filterClause += ` AND (
+      COALESCE(p.assigned_salesperson_id, c.assigned_salesperson_id) = ?
+      OR (p.assigned_salesperson_id IS NULL AND c.assigned_salesperson_id IS NULL AND COALESCE(p.created_by, c.created_by) = ?)
+    )`;
+    replacements.push(selectedTechId, selectedTechId);
+  }
+
   const [tanks] = await sequelize.query(`
     SELECT
       p.*,
