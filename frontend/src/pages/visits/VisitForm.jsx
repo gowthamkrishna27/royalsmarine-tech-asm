@@ -59,6 +59,7 @@ export default function VisitForm() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(null);
+  const [prevSamplingDateManual, setPrevSamplingDateManual] = useState(false);
 
   // 3. Water Quality state
   const [waterQuality, setWaterQuality] = useState({
@@ -120,6 +121,10 @@ export default function VisitForm() {
     present_abw: '',
     count: '',
     doc: '',
+    previous_sampling_date: '',
+    duration_days: '',
+    previous_abw: '',
+    growth_increment: '',
     cumulative_feed_consumption: '',
     cumulative_feed_chart: '',
     estimated_survival_pct: '',
@@ -206,6 +211,9 @@ export default function VisitForm() {
       }
       if (existingVisit.sampling_details) {
         setSamplingDetails(prev => ({ ...prev, ...existingVisit.sampling_details }));
+        if (existingVisit.sampling_details.previous_sampling_date) {
+          setPrevSamplingDateManual(true);
+        }
       }
       if (existingVisit.disease_details) {
         const dd = existingVisit.disease_details;
@@ -321,11 +329,73 @@ export default function VisitForm() {
     return rawQty < 1000 ? Math.round(rawQty * 100000) : Math.round(rawQty);
   }, [selectedTank]);
 
-  // Auto-calculate Cumulative Feed (as per chart) = chart value * seed (lakhs),
+  // Load prior sampling visits for selected farmer to compute Previous Sampling Date, Duration, Previous ABW & Growth
+  const { data: priorSamplingVisits } = useQuery({
+    queryKey: ['prior-sampling-visits', clientId],
+    queryFn: () => visitApi.list({ client_id: clientId, meeting_type: 'sampling_data', limit: 100 }).then(r => r.data.data || []),
+    enabled: Boolean(showSampling && clientId),
+    staleTime: 30000,
+  });
+
+  // Auto-calculate Sampling previous date/ABW/duration/growth, Cumulative Feed (as per chart) = chart value * seed (lakhs),
   // Survival % = (Feed / Chart Feed) * 100, Biomass = (ABW * Total Seed) / 1000, and FCR = Feed Consumption / Biomass
   useEffect(() => {
     if (!showSampling) return;
     const abwVal = parseFloat(samplingDetails.present_abw);
+
+    // Find latest prior sampling visit for the selected tank
+    let prevDateStr = '';
+    let prevAbwStr = '';
+    if (selectedTank) {
+      const tankIdStr = selectedTank.id ? String(selectedTank.id) : '';
+      const tankNumStr = String(selectedTank.tank_number || selectedTank.pond_name || '').trim().toLowerCase();
+      const targetDateStr = visitDate ? String(visitDate).slice(0, 10) : '';
+      const matching = (priorSamplingVisits || []).filter(v => {
+        if (isEdit && String(v.id) === String(id)) return false;
+        const vDate = v.visit_date ? String(v.visit_date).slice(0, 10) : '';
+        if (targetDateStr && vDate && vDate > targetDateStr) return false;
+        const matchesId = tankIdStr && v.tank_id && String(v.tank_id) === tankIdStr;
+        const matchesNum = tankNumStr && v.tank_number && String(v.tank_number).trim().toLowerCase() === tankNumStr;
+        return matchesId || matchesNum;
+      });
+      matching.sort((a, b) => {
+        const da = String(a.visit_date || '').slice(0, 10);
+        const db = String(b.visit_date || '').slice(0, 10);
+        if (da !== db) return db.localeCompare(da);
+        return (Number(b.id) || 0) - (Number(a.id) || 0);
+      });
+      if (matching.length > 0) {
+        const latest = matching[0];
+        prevDateStr = latest.visit_date ? String(latest.visit_date).slice(0, 10) : '';
+        const rawPrevAbw = latest.sampling_details?.present_abw;
+        const parsedPrevAbw = rawPrevAbw !== undefined && rawPrevAbw !== null && String(rawPrevAbw).trim() !== ''
+          ? parseFloat(rawPrevAbw)
+          : 0;
+        prevAbwStr = Number.isFinite(parsedPrevAbw) ? String(parsedPrevAbw) : '0';
+      } else {
+        prevDateStr = selectedTank.seed_date ? String(selectedTank.seed_date).slice(0, 10) : '';
+        prevAbwStr = '0';
+      }
+    }
+
+    let nextPrevDateStr = samplingDetails.previous_sampling_date || '';
+    if (!prevSamplingDateManual || !nextPrevDateStr) {
+      nextPrevDateStr = prevDateStr;
+    }
+
+    let nextDuration = '';
+    if (visitDate && nextPrevDateStr) {
+      const curD = new Date(`${String(visitDate).slice(0, 10)}T00:00:00Z`);
+      const prevD = new Date(`${String(nextPrevDateStr).slice(0, 10)}T00:00:00Z`);
+      if (!Number.isNaN(curD.getTime()) && !Number.isNaN(prevD.getTime())) {
+        nextDuration = String(Math.max(0, Math.floor((curD.getTime() - prevD.getTime()) / 86400000)));
+      }
+    }
+
+    const prevAbwVal = prevAbwStr !== '' ? parseFloat(prevAbwStr) : NaN;
+    const nextGrowth = (!Number.isNaN(abwVal) && !Number.isNaN(prevAbwVal))
+      ? (abwVal - prevAbwVal).toFixed(2)
+      : '';
 
     const baseChartFeed = samplingDetails.present_abw ? getCumulativeFeedFromChart(samplingDetails.present_abw) : '';
     const baseChartFeedVal = baseChartFeed ? parseFloat(baseChartFeed) : null;
@@ -351,6 +421,10 @@ export default function VisitForm() {
 
     setSamplingDetails(prev => {
       if (
+        prev.previous_sampling_date === nextPrevDateStr &&
+        prev.duration_days === nextDuration &&
+        prev.previous_abw === prevAbwStr &&
+        prev.growth_increment === nextGrowth &&
         prev.cumulative_feed_chart === nextChartFeed &&
         prev.biomass === nextBiomass &&
         prev.estimated_fcr === nextFcr &&
@@ -360,13 +434,17 @@ export default function VisitForm() {
       }
       return {
         ...prev,
+        previous_sampling_date: nextPrevDateStr,
+        duration_days: nextDuration,
+        previous_abw: prevAbwStr,
+        growth_increment: nextGrowth,
         cumulative_feed_chart: nextChartFeed,
         biomass: nextBiomass,
         estimated_fcr: nextFcr,
         estimated_survival_pct: nextSurvivalPct,
       };
     });
-  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, totalSeedCount]);
+  }, [showSampling, samplingDetails.present_abw, samplingDetails.cumulative_feed_consumption, samplingDetails.previous_sampling_date, prevSamplingDateManual, totalSeedCount, selectedTank, priorSamplingVisits, visitDate, isEdit, id]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -432,6 +510,7 @@ export default function VisitForm() {
   // Handle Tank selection and auto-calculate DOC & Seed Qty
   const handleTankSelection = (chosenTankNum) => {
     setValue('tank_number', chosenTankNum, { shouldDirty: true, shouldValidate: true });
+    setPrevSamplingDateManual(false);
 
     const foundTank = findTankInPonds(selectedClient?.ponds, chosenTankNum);
 
@@ -439,10 +518,11 @@ export default function VisitForm() {
       setValue('tank_id', foundTank.id, { shouldDirty: true });
 
       const autoDoc = calcDocForDate(foundTank, visitDate);
+      const fallbackPrevDate = foundTank.seed_date ? String(foundTank.seed_date).slice(0, 10) : '';
       if (autoDoc !== '') {
         setWaterQuality(prev => ({ ...prev, doc: autoDoc }));
         setFeedingDetails(prev => ({ ...prev, doc: autoDoc }));
-        setSamplingDetails(prev => ({ ...prev, doc: autoDoc }));
+        setSamplingDetails(prev => ({ ...prev, doc: autoDoc, previous_sampling_date: fallbackPrevDate }));
         setFinalHarvest(prev => {
           const fhDoc = calcDocForDate(foundTank, prev.date || visitDate);
           return fhDoc !== '' ? { ...prev, doc: fhDoc } : prev;
@@ -454,7 +534,7 @@ export default function VisitForm() {
       } else {
         setWaterQuality(prev => ({ ...prev, doc: '' }));
         setFeedingDetails(prev => ({ ...prev, doc: '' }));
-        setSamplingDetails(prev => ({ ...prev, doc: '' }));
+        setSamplingDetails(prev => ({ ...prev, doc: '', previous_sampling_date: fallbackPrevDate }));
         setFinalHarvest(prev => ({ ...prev, doc: '' }));
       }
 
@@ -499,6 +579,8 @@ export default function VisitForm() {
         setValue('tank_number', '');
         setValue('tank_id', null);
         setPreviousPartialHarvests([]);
+        setPrevSamplingDateManual(false);
+        setSamplingDetails(prev => ({ ...prev, previous_sampling_date: '', duration_days: '', previous_abw: '', growth_increment: '' }));
       }
     }
     prevClientIdRef.current = clientId;
@@ -555,8 +637,12 @@ export default function VisitForm() {
       if (calculatedFcr !== feedingDetails.fcr) {
         setFeedingDetails(prev => ({ ...prev, fcr: calculatedFcr }));
       }
-      if (calculatedFcr !== finalHarvest.fcr) {
-        setFinalHarvest(prev => prev.fcr === calculatedFcr ? prev : { ...prev, fcr: calculatedFcr });
+    }
+
+    if (effectiveFeed > 0 && finalBiomass > 0) {
+      const finalOnlyFcr = (effectiveFeed / finalBiomass).toFixed(2);
+      if (finalOnlyFcr !== finalHarvest.fcr) {
+        setFinalHarvest(prev => prev.fcr === finalOnlyFcr ? prev : { ...prev, fcr: finalOnlyFcr });
       }
     }
   }, [previousPartialHarvests, partialHarvests, finalHarvest.harvested_biomass, finalHarvest.harvested_quantity, finalHarvest.total_feed, feedingDetails.cumulative_feed]);
@@ -1725,6 +1811,17 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
+                  <label className="label text-[11px] mb-1">Previous ABW (g) (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.previous_abw !== '' && samplingDetails.previous_abw !== null && samplingDetails.previous_abw !== undefined ? samplingDetails.previous_abw : ''}
+                    placeholder="0 for first sampling"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                  />
+                </div>
+                <div>
                   <label className="label text-[11px] mb-1">DOC</label>
                   <input
                     type="number"
@@ -1734,6 +1831,41 @@ export default function VisitForm() {
                     onChange={e => setSamplingDetails(p => ({ ...p, doc: e.target.value }))}
                     placeholder={watchedTankNumber ? 'Enter DOC' : 'Select farmer & tank'}
                     className="input text-xs py-1 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Previous Date</label>
+                  <input
+                    type="date"
+                    value={samplingDetails.previous_sampling_date || ''}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setPrevSamplingDateManual(Boolean(val));
+                      setSamplingDetails(p => ({ ...p, previous_sampling_date: val }));
+                    }}
+                    className="input text-xs py-1 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Duration (Days)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.duration_days !== '' && samplingDetails.duration_days !== null && samplingDetails.duration_days !== undefined ? `${samplingDetails.duration_days} days` : ''}
+                    placeholder="Auto (Date − Prev Date)"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
+                  />
+                </div>
+                <div>
+                  <label className="label text-[11px] mb-1">Growth Between Samplings (g) (Auto)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={samplingDetails.growth_increment !== '' && samplingDetails.growth_increment !== null && samplingDetails.growth_increment !== undefined ? `${samplingDetails.growth_increment} g` : ''}
+                    placeholder="Auto (Present ABW − Prev ABW)"
+                    className="input text-xs py-1 bg-gray-100 text-gray-800 cursor-not-allowed font-mono select-none"
                   />
                 </div>
                 <div>

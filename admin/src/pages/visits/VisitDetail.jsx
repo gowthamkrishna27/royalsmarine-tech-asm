@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { visitApi } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { PageSpinner } from '../../components/common/Spinner';
@@ -20,6 +22,7 @@ import {
   CircleStackIcon,
   ClipboardDocumentCheckIcon,
   PencilSquareIcon,
+  TrashIcon,
 } from '@heroicons/react/24/outline';
 
 const WATER_PARAMS = [
@@ -41,6 +44,30 @@ export default function VisitDetail() {
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const isAdmin = hasRole('super_admin', 'admin');
+  const queryClient = useQueryClient();
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDelete = async () => {
+    if (!window.confirm('Are you sure you want to permanently delete this visit log from the database? This cannot be undone.')) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await visitApi.delete(id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['visits'] }),
+        queryClient.invalidateQueries({ queryKey: ['client'] }),
+        queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+      ]);
+      toast.success('Visit log deleted permanently');
+      navigate('/visits');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete visit log');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const { data: visit, isLoading, isError, error } = useQuery({
     queryKey: ['visit', id],
@@ -104,12 +131,22 @@ export default function VisitDetail() {
 
         <div className="flex items-center gap-2 flex-wrap">
           {isAdmin ? (
-            <Link
-              to={`/visits/${id}/edit`}
-              className="btn-primary btn-sm inline-flex items-center gap-1.5"
-            >
-              <PencilSquareIcon className="w-4 h-4" /> Edit Visit
-            </Link>
+            <>
+              <Link
+                to={`/visits/${id}/edit`}
+                className="btn-primary btn-sm inline-flex items-center gap-1.5"
+              >
+                <PencilSquareIcon className="w-4 h-4" /> Edit Visit
+              </Link>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDelete}
+                className="btn-sm inline-flex items-center gap-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 px-3 py-1.5 text-xs font-medium cursor-pointer transition"
+              >
+                <TrashIcon className="w-4 h-4" /> {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </>
           ) : (
             <span className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-md font-medium">
               Read-Only Report
@@ -593,6 +630,24 @@ export default function VisitDetail() {
                 <span className="text-gray-500 block text-[11px]">Previous Sampling Date</span>
                 <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
                   {sd.previous_sampling_date || '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Duration (Days)</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.duration_days !== '' && sd.duration_days !== null && sd.duration_days !== undefined ? `${sd.duration_days} days` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Previous ABW (g)</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.previous_abw !== '' && sd.previous_abw !== null && sd.previous_abw !== undefined ? `${sd.previous_abw} g` : '—'}
+                </span>
+              </div>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                <span className="text-gray-500 block text-[11px]">Growth (g)</span>
+                <span className="text-sm sm:text-base font-bold text-gray-900 font-mono mt-0.5 block">
+                  {sd.growth_increment !== '' && sd.growth_increment !== null && sd.growth_increment !== undefined ? `${sd.growth_increment} g` : '—'}
                 </span>
               </div>
               <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">

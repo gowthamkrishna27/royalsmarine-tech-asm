@@ -237,9 +237,8 @@ const buildSamplingDataWorksheet = async (wb, baseWhere, replacements, options =
     }
 
     const stockingDate = toExcelDate(sv.seed_date);
-    const prevSamplingDate = prevEntry?.visit_date
-      ? toExcelDate(prevEntry.visit_date)
-      : (toExcelDate(sd?.previous_sampling_date) || stockingDate);
+    const prevSamplingDate = toExcelDate(sd?.previous_sampling_date)
+      || (prevEntry?.visit_date ? toExcelDate(prevEntry.visit_date) : stockingDate);
     const presentSamplingDate = toExcelDate(curDateStr);
 
     const prevAbw = prevEntry ? toNumOrNull(prevEntry.abw) : 0;

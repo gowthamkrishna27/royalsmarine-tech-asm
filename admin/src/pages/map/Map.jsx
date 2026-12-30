@@ -636,7 +636,7 @@ export default function MapPage() {
           const { latitude, longitude } = pos.coords;
           updateCurrentLocationMarker(latitude, longitude, false);
         },
-        () => {},
+        () => { },
         { enableHighAccuracy: false, timeout: 6000 }
       );
     }
@@ -755,7 +755,7 @@ export default function MapPage() {
       clearTimeout(t3);
       if (resizeObserver) resizeObserver.disconnect();
       activeRangeLayersRef.current.forEach(layer => {
-        try { map.removeLayer(layer); } catch {}
+        try { map.removeLayer(layer); } catch { }
       });
       activeRangeLayersRef.current = [];
       map.remove();
@@ -797,7 +797,7 @@ export default function MapPage() {
     if (!isLeafletReady || !L || !map || !markersLayer) return;
 
     activeRangeLayersRef.current.forEach(layer => {
-      try { map.removeLayer(layer); } catch {}
+      try { map.removeLayer(layer); } catch { }
     });
     activeRangeLayersRef.current = [];
     markersLayer.clearLayers();
@@ -960,7 +960,7 @@ export default function MapPage() {
         }
         marker.on('popupopen', () => {
           activeRangeLayersRef.current.forEach(layer => {
-            try { map.removeLayer(layer); } catch {}
+            try { map.removeLayer(layer); } catch { }
           });
           activeRangeLayersRef.current = [];
 
@@ -1004,7 +1004,7 @@ export default function MapPage() {
 
         marker.on('popupclose', () => {
           activeRangeLayersRef.current.forEach(layer => {
-            try { map.removeLayer(layer); } catch {}
+            try { map.removeLayer(layer); } catch { }
           });
           activeRangeLayersRef.current = [];
         });
@@ -1043,75 +1043,75 @@ export default function MapPage() {
       <div className="absolute top-3 sm:top-4 left-3 right-3 z-20 pointer-events-none flex items-start gap-2">
         {/* Search Box with Real-Time Suggestions (Unclipped) */}
         <div ref={searchContainerRef} className="relative w-60 sm:w-72 shrink-0 pointer-events-auto z-40">
-            <form
-              onSubmit={handleSearchSubmit}
-              className="relative bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-lg rounded-xl flex items-center px-3 py-2 h-10"
-            >
-              <MagnifyingGlassIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
-              <input
-                type="text"
-                placeholder="Search farmer, pond, GPS..."
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                onFocus={() => {
-                  if (matchingLocalItems.length > 0 || geoResults.length > 0 || directCoords) {
-                    setShowSearchDropdown(true);
-                  }
+          <form
+            onSubmit={handleSearchSubmit}
+            className="relative bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-lg rounded-xl flex items-center px-3 py-2 h-10"
+          >
+            <MagnifyingGlassIcon className="w-4 h-4 text-gray-400 flex-shrink-0" />
+            <input
+              type="text"
+              placeholder="Search farmer, pond, GPS..."
+              value={search}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              onFocus={() => {
+                if (matchingLocalItems.length > 0 || geoResults.length > 0 || directCoords) {
+                  setShowSearchDropdown(true);
+                }
+              }}
+              className="w-full bg-transparent border-0 p-0 pl-2 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-0"
+            />
+            {isGeoSearching ? (
+              <div className="ml-1">
+                <Spinner size="xs" />
+              </div>
+            ) : search ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setGeoResults([]);
+                  setShowSearchDropdown(false);
                 }}
-                className="w-full bg-transparent border-0 p-0 pl-2 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-0"
-              />
-              {isGeoSearching ? (
-                <div className="ml-1">
-                  <Spinner size="xs" />
-                </div>
-              ) : search ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch('');
-                    setGeoResults([]);
-                    setShowSearchDropdown(false);
-                  }}
-                  className="text-gray-400 hover:text-gray-600 p-0.5 ml-1"
-                  title="Clear search"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                </button>
-              ) : null}
-            </form>
+                className="text-gray-400 hover:text-gray-600 p-0.5 ml-1"
+                title="Clear search"
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            ) : null}
+          </form>
 
-            {/* Suggestions Dropdown */}
-            {showSearchDropdown &&
-              (matchingLocalItems.length > 0 || geoResults.length > 0 || directCoords || isGeoSearching) && (
-                <div className="absolute top-full left-0 right-0 mt-2 bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-gray-200/90 max-h-80 overflow-y-auto divide-y divide-gray-100 z-50">
-                  {directCoords && (
-                    <button
-                      type="button"
-                      onClick={() => handleSelectCoords(directCoords)}
-                      className="w-full px-3 py-2.5 text-left text-xs hover:bg-blue-50 flex items-center gap-2.5 text-gray-800 transition"
-                    >
-                      <span className="p-1 rounded bg-amber-100 text-amber-700">
-                        <MapPinIcon className="w-4 h-4" />
+          {/* Suggestions Dropdown */}
+          {showSearchDropdown &&
+            (matchingLocalItems.length > 0 || geoResults.length > 0 || directCoords || isGeoSearching) && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-gray-200/90 max-h-80 overflow-y-auto divide-y divide-gray-100 z-50">
+                {directCoords && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCoords(directCoords)}
+                    className="w-full px-3 py-2.5 text-left text-xs hover:bg-blue-50 flex items-center gap-2.5 text-gray-800 transition"
+                  >
+                    <span className="p-1 rounded bg-amber-100 text-amber-700">
+                      <MapPinIcon className="w-4 h-4" />
+                    </span>
+                    <div className="truncate flex-1">
+                      <span className="font-semibold block text-gray-900">
+                        Jump to GPS Coordinates
                       </span>
-                      <div className="truncate flex-1">
-                        <span className="font-semibold block text-gray-900">
-                          Jump to GPS Coordinates
-                        </span>
-                        <span className="text-[11px] text-gray-500 font-mono">
-                          {directCoords.latitude.toFixed(5)}, {directCoords.longitude.toFixed(5)}
-                        </span>
-                      </div>
-                    </button>
-                  )}
+                      <span className="text-[11px] text-gray-500 font-mono">
+                        {directCoords.latitude.toFixed(5)}, {directCoords.longitude.toFixed(5)}
+                      </span>
+                    </div>
+                  </button>
+                )}
 
-                  {matchingLocalItems.length > 0 && (
-                    <div>
-                      <div className="px-3 py-1 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                        Farmers & Ponds
-                      </div>
-                      {matchingLocalItems.map((item) => {
-                        const tag = getMapItemTag(item);
-                        return (
+                {matchingLocalItems.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Farmers & Ponds
+                    </div>
+                    {matchingLocalItems.map((item) => {
+                      const tag = getMapItemTag(item);
+                      return (
                         <button
                           key={item.id}
                           type="button"
@@ -1134,292 +1134,284 @@ export default function MapPage() {
                             </span>
                           </div>
                         </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                      );
+                    })}
+                  </div>
+                )}
 
-                  {geoResults.length > 0 && (
-                    <div>
-                      <div className="px-3 py-1 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                        Villages, Mandals & Places
-                      </div>
-                      {geoResults.map((geo, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => handleSelectGeoItem(geo)}
-                          className="w-full px-3 py-2 text-left text-xs hover:bg-blue-50 flex items-center gap-2.5 text-gray-800 transition"
-                        >
-                          <MapPinIcon className="w-4 h-4 text-indigo-600 shrink-0" />
-                          <div className="truncate flex-1">
-                            <span className="font-semibold block text-gray-900 truncate">
-                              {geo.title}
+                {geoResults.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1 bg-gray-50/80 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Villages, Mandals & Places
+                    </div>
+                    {geoResults.map((geo, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleSelectGeoItem(geo)}
+                        className="w-full px-3 py-2 text-left text-xs hover:bg-blue-50 flex items-center gap-2.5 text-gray-800 transition"
+                      >
+                        <MapPinIcon className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <div className="truncate flex-1">
+                          <span className="font-semibold block text-gray-900 truncate">
+                            {geo.title}
+                          </span>
+                          {geo.subtitle && (
+                            <span className="text-[11px] text-gray-500 block truncate">
+                              {geo.subtitle}
                             </span>
-                            {geo.subtitle && (
-                              <span className="text-[11px] text-gray-500 block truncate">
-                                {geo.subtitle}
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-                  {isGeoSearching && (
-                    <div className="px-3 py-2 text-xs text-gray-500 flex items-center gap-2">
-                      <Spinner size="xs" />
-                      <span>Searching places in real time...</span>
-                    </div>
-                  )}
-                </div>
-              )}
+                {isGeoSearching && (
+                  <div className="px-3 py-2 text-xs text-gray-500 flex items-center gap-2">
+                    <Spinner size="xs" />
+                    <span>Searching places in real time...</span>
+                  </div>
+                )}
+              </div>
+            )}
         </div>
 
         {/* Scrollable Filters Bar */}
         <div className="flex flex-col gap-2 flex-1 min-w-0">
           <div className="flex items-center gap-2 pointer-events-auto w-full overflow-x-auto pb-1 scrollbar-none">
             {/* 1. Regions */}
-          <select
-            value={region}
-            onChange={(e) => handleRegionChange(e.target.value)}
-            className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${
-              region
-                ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
-                : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
-            }`}
-            title="Filter by Region"
-          >
-            <option value="">All Regions</option>
-            {regionOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            <select
+              value={region}
+              onChange={(e) => handleRegionChange(e.target.value)}
+              className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${region
+                  ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
+                  : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
+                }`}
+              title="Filter by Region"
+            >
+              <option value="">All Regions</option>
+              {regionOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          {/* 2. ASM's */}
-          <select
-            value={asmId}
-            onChange={(e) => handleAsmChange(e.target.value)}
-            className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${
-              asmId
-                ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
-                : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
-            }`}
-            title="Filter by ASM"
-          >
-            <option value="">All ASM's</option>
-            {asmOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            {/* 2. ASM's */}
+            <select
+              value={asmId}
+              onChange={(e) => handleAsmChange(e.target.value)}
+              className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${asmId
+                  ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
+                  : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
+                }`}
+              title="Filter by ASM"
+            >
+              <option value="">All ASM's</option>
+              {asmOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          {/* 3. Techs */}
-          <select
-            value={techId}
-            onChange={(e) => handleTechChange(e.target.value)}
-            className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${
-              techId
-                ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
-                : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
-            }`}
-            title="Filter by Technical Executive"
-          >
-            <option value="">All Techs</option>
-            {techOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            {/* 3. Techs */}
+            <select
+              value={techId}
+              onChange={(e) => handleTechChange(e.target.value)}
+              className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[115px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${techId
+                  ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
+                  : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
+                }`}
+              title="Filter by Technical Executive"
+            >
+              <option value="">All Techs</option>
+              {techOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          {/* 4. Farmers */}
-          <select
-            value={farmerId}
-            onChange={(e) => handleFarmerChange(e.target.value)}
-            className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[125px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${
-              farmerId
-                ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
-                : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
-            }`}
-            title="Filter by Farmer"
-          >
-            <option value="">All Farmers</option>
-            {farmerOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            {/* 4. Farmers */}
+            <select
+              value={farmerId}
+              onChange={(e) => handleFarmerChange(e.target.value)}
+              className={`h-10 px-2.5 py-1 text-xs font-semibold rounded-xl bg-white/95 backdrop-blur-md border shadow-lg transition cursor-pointer min-w-[125px] shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 ${farmerId
+                  ? 'border-blue-500 bg-blue-50/90 text-blue-900 font-bold ring-1 ring-blue-200'
+                  : 'border-gray-200/90 text-gray-700 hover:border-gray-400'
+                }`}
+              title="Filter by Farmer"
+            >
+              <option value="">All Farmers</option>
+              {farmerOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          {/* 5. Date Filter */}
-          <div
-            className={`h-10 px-2.5 shrink-0 bg-white/95 backdrop-blur-md border shadow-lg rounded-xl flex items-center gap-1.5 text-xs font-semibold transition ${
-              selectedDate
-                ? 'border-emerald-500 bg-emerald-50/90 text-emerald-800'
-                : 'border-gray-200/90 text-gray-700 hover:bg-white'
-            }`}
-          >
-            <CalendarDaysIcon className="w-4 h-4 text-emerald-600 shrink-0" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-transparent border-none text-xs font-semibold text-gray-800 focus:outline-none focus:ring-0 cursor-pointer p-0 w-28 sm:w-32"
-              title="Select date to view tests submitted on that date"
-            />
-            {selectedDate && (
+            {/* 5. Date Filter */}
+            <div
+              className={`h-10 px-2.5 shrink-0 bg-white/95 backdrop-blur-md border shadow-lg rounded-xl flex items-center gap-1.5 text-xs font-semibold transition ${selectedDate
+                  ? 'border-emerald-500 bg-emerald-50/90 text-emerald-800'
+                  : 'border-gray-200/90 text-gray-700 hover:bg-white'
+                }`}
+            >
+              <CalendarDaysIcon className="w-4 h-4 text-emerald-600 shrink-0" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="bg-transparent border-none text-xs font-semibold text-gray-800 focus:outline-none focus:ring-0 cursor-pointer p-0 w-28 sm:w-32"
+                title="Select date to view tests submitted on that date"
+              />
+              {selectedDate && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate('')}
+                  className="text-gray-400 hover:text-red-600 p-0.5 ml-0.5"
+                  title="Clear date filter"
+                >
+                  <XMarkIcon className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Reset Button */}
+            {hasActiveFilters && (
               <button
                 type="button"
-                onClick={() => setSelectedDate('')}
-                className="text-gray-400 hover:text-red-600 p-0.5 ml-0.5"
-                title="Clear date filter"
+                onClick={handleResetFilters}
+                className="h-10 px-3 bg-white/95 backdrop-blur-md border border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 shadow-lg rounded-xl flex items-center gap-1 text-xs font-bold transition active:scale-95 shrink-0"
+                title="Reset all filters"
               >
-                <XMarkIcon className="w-4 h-4" />
+                <XMarkIcon className="w-3.5 h-3.5" />
+                <span>Reset</span>
               </button>
             )}
           </div>
 
-          {/* Reset Button */}
-          {hasActiveFilters && (
+          {/* Date Filter Active Status Banner */}
+          {selectedDate && (
+            <div className="flex items-center gap-2 pointer-events-auto">
+              <div
+                className={`px-3 py-1.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 backdrop-blur-md border animate-in fade-in slide-in-from-top-2 ${filtered.filter((i) => i.type === 'pond').length > 0
+                    ? 'bg-emerald-600/95 border-emerald-500 text-white'
+                    : 'bg-amber-600/95 border-amber-500 text-white'
+                  }`}
+              >
+                <CalendarDaysIcon className="w-4 h-4 shrink-0" />
+                <span>
+                  {filtered.filter((i) => i.type === 'pond').length > 0 ? (
+                    <>
+                      Tests submitted on{' '}
+                      <b>
+                        {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </b>
+                      : <b>{filtered.filter((i) => i.type === 'pond').length}</b>{' '}
+                      {filtered.filter((i) => i.type === 'pond').length === 1
+                        ? 'tank test'
+                        : 'tank tests'}
+                    </>
+                  ) : (
+                    <>
+                      No tests submitted on{' '}
+                      <b>
+                        {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </b>
+                    </>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate('')}
+                  className="ml-1 px-1.5 py-0.5 bg-black/20 hover:bg-black/35 rounded text-[11px] font-bold uppercase transition cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Action Buttons (Layers & GPS Location) - Never clipped */}
+        <div className="flex items-center gap-2 pointer-events-auto shrink-0 z-50">
+          {/* Layer Changer Dropdown Button */}
+          <div ref={layerMenuRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={handleResetFilters}
-              className="h-10 px-3 bg-white/95 backdrop-blur-md border border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 shadow-lg rounded-xl flex items-center gap-1 text-xs font-bold transition active:scale-95 shrink-0"
-              title="Reset all filters"
+              title="Change Map Layer (Satellite, Pure Satellite, Esri, Roads)"
+              onClick={() => setShowLayerMenu((prev) => !prev)}
+              className={`w-10 h-10 flex-shrink-0 backdrop-blur-md border shadow-lg rounded-xl flex items-center justify-center transition active:scale-95 cursor-pointer ${showLayerMenu
+                  ? 'bg-blue-600 border-blue-600 text-white shadow-blue-600/30'
+                  : 'bg-white/95 border-gray-200/90 text-gray-700 hover:text-blue-600 hover:bg-white'
+                }`}
             >
-              <XMarkIcon className="w-3.5 h-3.5" />
-              <span>Reset</span>
+              <Square3Stack3DIcon className="w-5 h-5" />
             </button>
-          )}
-        </div>
 
-        {/* Date Filter Active Status Banner */}
-        {selectedDate && (
-          <div className="flex items-center gap-2 pointer-events-auto">
-            <div
-              className={`px-3 py-1.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 backdrop-blur-md border animate-in fade-in slide-in-from-top-2 ${
-                filtered.filter((i) => i.type === 'pond').length > 0
-                  ? 'bg-emerald-600/95 border-emerald-500 text-white'
-                  : 'bg-amber-600/95 border-amber-500 text-white'
-              }`}
-            >
-              <CalendarDaysIcon className="w-4 h-4 shrink-0" />
-              <span>
-                {filtered.filter((i) => i.type === 'pond').length > 0 ? (
-                  <>
-                    Tests submitted on{' '}
-                    <b>
-                      {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </b>
-                    : <b>{filtered.filter((i) => i.type === 'pond').length}</b>{' '}
-                    {filtered.filter((i) => i.type === 'pond').length === 1
-                      ? 'tank test'
-                      : 'tank tests'}
-                  </>
-                ) : (
-                  <>
-                    No tests submitted on{' '}
-                    <b>
-                      {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                      })}
-                    </b>
-                  </>
-                )}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedDate('')}
-                className="ml-1 px-1.5 py-0.5 bg-black/20 hover:bg-black/35 rounded text-[11px] font-bold uppercase transition cursor-pointer"
-              >
-                Clear
-              </button>
-            </div>
+            {showLayerMenu && (
+              <div className="absolute right-0 top-full mt-2 w-56 sm:w-60 bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-gray-200/90 p-1.5 z-50 divide-y divide-gray-100 animate-in fade-in zoom-in-95 duration-100">
+                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                  Map Layers
+                </div>
+                <div className="py-1 space-y-0.5">
+                  {[
+                    { id: 'hybrid', label: 'Google Hybrid HD', desc: 'Satellite with Roads & Names', icon: '🛰️' },
+                    { id: 'satellite', label: 'Pure Satellite HD', desc: 'Clean ponds without labels', icon: '🌍' },
+                    { id: 'esri', label: 'Esri Clarity HD', desc: 'High-contrast agriculture', icon: '🌾' },
+                    { id: 'street', label: 'Google Streets HD', desc: 'Road map & town boundaries', icon: '🏙️' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveLayer(opt.id);
+                        setShowLayerMenu(false);
+                      }}
+                      className={`w-full px-2.5 py-1.5 text-left rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${activeLayer === opt.id
+                          ? 'bg-blue-50 text-blue-900 font-bold'
+                          : 'text-gray-700 hover:bg-gray-100/80'
+                        }`}
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="text-sm shrink-0">{opt.icon}</span>
+                        <div className="truncate">
+                          <p className="font-semibold leading-tight truncate">{opt.label}</p>
+                          <p className="text-[10px] text-gray-500 font-normal leading-tight truncate">{opt.desc}</p>
+                        </div>
+                      </div>
+                      {activeLayer === opt.id && (
+                        <CheckIcon className="w-4 h-4 text-blue-600 shrink-0 ml-1.5" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Right Action Buttons (Layers & GPS Location) - Never clipped */}
-      <div className="flex items-center gap-2 pointer-events-auto shrink-0 z-50">
-        {/* Layer Changer Dropdown Button */}
-        <div ref={layerMenuRef} className="relative shrink-0">
+          {/* My Location GPS Button */}
           <button
             type="button"
-            title="Change Map Layer (Satellite, Pure Satellite, Esri, Roads)"
-            onClick={() => setShowLayerMenu((prev) => !prev)}
-            className={`w-10 h-10 flex-shrink-0 backdrop-blur-md border shadow-lg rounded-xl flex items-center justify-center transition active:scale-95 cursor-pointer ${
-              showLayerMenu
-                ? 'bg-blue-600 border-blue-600 text-white shadow-blue-600/30'
-                : 'bg-white/95 border-gray-200/90 text-gray-700 hover:text-blue-600 hover:bg-white'
-            }`}
+            title="Locate my position on map"
+            onClick={handleLocateMe}
+            disabled={locating}
+            className="w-10 h-10 shrink-0 bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-lg rounded-xl flex items-center justify-center text-gray-700 hover:text-blue-600 hover:bg-white transition active:scale-95 disabled:opacity-50 cursor-pointer"
           >
-            <Square3Stack3DIcon className="w-5 h-5" />
+            {locating ? <Spinner size="xs" /> : <MapPinIcon className="w-5 h-5 text-gray-700" />}
           </button>
-
-          {showLayerMenu && (
-            <div className="absolute right-0 top-full mt-2 w-56 sm:w-60 bg-white/95 backdrop-blur-md rounded-xl shadow-2xl border border-gray-200/90 p-1.5 z-50 divide-y divide-gray-100 animate-in fade-in zoom-in-95 duration-100">
-              <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Map Layers
-              </div>
-              <div className="py-1 space-y-0.5">
-                {[
-                  { id: 'hybrid', label: 'Google Hybrid HD', desc: 'Satellite with Roads & Names', icon: '🛰️' },
-                  { id: 'satellite', label: 'Pure Satellite HD', desc: 'Clean ponds without labels', icon: '🌍' },
-                  { id: 'esri', label: 'Esri Clarity HD', desc: 'High-contrast agriculture', icon: '🌾' },
-                  { id: 'street', label: 'Google Streets HD', desc: 'Road map & town boundaries', icon: '🏙️' },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveLayer(opt.id);
-                      setShowLayerMenu(false);
-                    }}
-                    className={`w-full px-2.5 py-1.5 text-left rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
-                      activeLayer === opt.id
-                        ? 'bg-blue-50 text-blue-900 font-bold'
-                        : 'text-gray-700 hover:bg-gray-100/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="text-sm shrink-0">{opt.icon}</span>
-                      <div className="truncate">
-                        <p className="font-semibold leading-tight truncate">{opt.label}</p>
-                        <p className="text-[10px] text-gray-500 font-normal leading-tight truncate">{opt.desc}</p>
-                      </div>
-                    </div>
-                    {activeLayer === opt.id && (
-                      <CheckIcon className="w-4 h-4 text-blue-600 shrink-0 ml-1.5" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
-
-        {/* My Location GPS Button */}
-        <button
-          type="button"
-          title="Locate my position on map"
-          onClick={handleLocateMe}
-          disabled={locating}
-          className="w-10 h-10 shrink-0 bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-lg rounded-xl flex items-center justify-center text-gray-700 hover:text-blue-600 hover:bg-white transition active:scale-95 disabled:opacity-50 cursor-pointer"
-        >
-          {locating ? <Spinner size="xs" /> : <MapPinIcon className="w-5 h-5 text-gray-700" />}
-        </button>
-      </div>
       </div>
 
       {/* Map Tag Color Legend */}

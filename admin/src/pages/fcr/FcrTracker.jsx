@@ -470,8 +470,8 @@ export default function FcrTracker() {
                   <th className="py-2.5 px-3 font-semibold">Tank</th>
                   <th className="py-2.5 px-3 font-semibold">Farmer</th>
                   <th className="py-2.5 px-3 font-semibold">Harvest DOC</th>
+                  <th className="py-2.5 px-3 font-semibold">Count</th>
                   <th className="py-2.5 px-3 font-semibold">Final FCR</th>
-                  <th className="py-2.5 px-3 font-semibold">ABW</th>
                   <th className="py-2.5 px-3 font-semibold">Biomass</th>
                   <th className="py-2.5 px-3 font-semibold">Survival</th>
                   <th className="py-2.5 px-3 font-semibold">Harvest Date</th>
@@ -484,8 +484,8 @@ export default function FcrTracker() {
                   const fh = tank.final_harvest || tank.harvest_info?.final_harvest || {};
                   const lf = tank.latest_feeding || {};
                   const harvestDoc = tank.harvest_doc || fh.doc || tank.current_doc;
+                  const countVal = fh.count ?? tank.count;
                   const fcrVal = tank.fcr || fh.fcr || lf.fcr;
-                  const abwVal = fh.abw || tank.abw || lf.abw;
                   const biomassVal = tank.total_biomass || fh.total_biomass || fh.harvested_biomass;
                   const rawSurvival = tank.survival_rate || fh.survival_rate;
                   const survivalNum = rawSurvival !== null && rawSurvival !== undefined ? parseFloat(String(rawSurvival).replace(/%/g, '').trim()) : NaN;
@@ -527,6 +527,9 @@ export default function FcrTracker() {
                           {harvestDoc ? `DOC ${harvestDoc}` : '—'}
                         </span>
                       </td>
+                      <td className="py-2.5 px-3 tabular-nums font-medium text-gray-800">
+                        {countVal !== undefined && countVal !== null && String(countVal).trim() !== '' ? countVal : '—'}
+                      </td>
                       <td className="py-2.5 px-3 tabular-nums font-bold text-gray-900">
                         {fcrVal ? (
                           <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200">
@@ -535,9 +538,6 @@ export default function FcrTracker() {
                         ) : (
                           '—'
                         )}
-                      </td>
-                      <td className="py-2.5 px-3 tabular-nums text-gray-700">
-                        {abwVal ? `${abwVal} g` : '—'}
                       </td>
                       <td className="py-2.5 px-3 tabular-nums text-gray-700 font-medium">
                         {biomassVal ? `${Math.round(parseFloat(biomassVal)).toLocaleString()} kg` : '—'}

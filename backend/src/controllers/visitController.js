@@ -286,11 +286,13 @@ const listVisits = async (req, res) => {
       { replacements }
     );
 
+    const cols = await getVisitCols();
+    const hasSampling = cols.has('sampling_details');
     const [visits] = await sequelize.query(
       `SELECT v.id, v.uuid, v.client_id, v.visit_date, v.visit_time, v.meeting_type, v.person_met,
               v.visit_outcome, v.approval_status, v.next_followup_date, v.created_at,
               TIMESTAMPDIFF(SECOND, v.created_at, NOW()) as seconds_since_creation,
-              v.tank_id, v.tank_number, v.harvest_details,
+              v.tank_id, v.tank_number, v.harvest_details${hasSampling ? ', v.sampling_details' : ''},
               c.company_name, c.contact_person, c.city,
               sp.full_name as salesperson_name
        FROM visits v
@@ -304,6 +306,8 @@ const listVisits = async (req, res) => {
     const visitsWithEditInfo = visits.map(v => {
       let parsedHd = v.harvest_details;
       if (typeof parsedHd === 'string') { try { parsedHd = JSON.parse(parsedHd); } catch(e){} }
+      let parsedSd = hasSampling ? v.sampling_details : null;
+      if (typeof parsedSd === 'string') { try { parsedSd = JSON.parse(parsedSd); } catch(e){} }
       const secDb = Number(v.seconds_since_creation);
       const secNode = v.created_at ? Math.max(0, Math.floor((Date.now() - new Date(v.created_at).getTime()) / 1000)) : 999999;
       const elapsed = !isNaN(secDb) && secDb >= 0 ? secDb : secNode;
@@ -311,6 +315,7 @@ const listVisits = async (req, res) => {
       return {
         ...v,
         harvest_details: parsedHd,
+        ...(hasSampling ? { sampling_details: parsedSd } : {}),
         is_editable: isEditable,
         edit_time_remaining_seconds: Math.max(0, VISIT_EDIT_WINDOW_SECONDS - elapsed),
       };
@@ -465,14 +470,17 @@ const createVisit = async (req, res) => {
             visitDate: visit_date,
             transaction: t,
           });
-      const autoPrevSamplingDate = await computePreviousSamplingDate({
-        tankId: tank_id,
-        clientId: client_id,
-        tankNumber: tank_number,
-        visitDate: visit_date,
-        hasSampling,
-        transaction: t,
-      });
+      const hasManualPrevDate = normalizedSampling.previous_sampling_date !== undefined && normalizedSampling.previous_sampling_date !== null && String(normalizedSampling.previous_sampling_date).trim() !== '';
+      const autoPrevSamplingDate = hasManualPrevDate
+        ? String(normalizedSampling.previous_sampling_date).slice(0, 10)
+        : await computePreviousSamplingDate({
+            tankId: tank_id,
+            clientId: client_id,
+            tankNumber: tank_number,
+            visitDate: visit_date,
+            hasSampling,
+            transaction: t,
+          });
       normalizedSampling = {
         ...normalizedSampling,
         doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
@@ -828,14 +836,17 @@ const updateVisit = async (req, res) => {
             tankNumber: tank_number || visit.tank_number,
             visitDate: visit_date || visit.visit_date,
           });
-      const autoPrevSamplingDate = await computePreviousSamplingDate({
-        tankId: tank_id || visit.tank_id,
-        clientId: visit.client_id,
-        tankNumber: tank_number || visit.tank_number,
-        visitDate: visit_date || visit.visit_date,
-        excludeVisitId: req.params.id,
-        hasSampling,
-      });
+      const hasManualPrevDate = normalizedSampling.previous_sampling_date !== undefined && normalizedSampling.previous_sampling_date !== null && String(normalizedSampling.previous_sampling_date).trim() !== '';
+      const autoPrevSamplingDate = hasManualPrevDate
+        ? String(normalizedSampling.previous_sampling_date).slice(0, 10)
+        : await computePreviousSamplingDate({
+            tankId: tank_id || visit.tank_id,
+            clientId: visit.client_id,
+            tankNumber: tank_number || visit.tank_number,
+            visitDate: visit_date || visit.visit_date,
+            excludeVisitId: req.params.id,
+            hasSampling,
+          });
       normalizedSampling = {
         ...normalizedSampling,
         doc: autoDoc !== null && autoDoc !== undefined ? autoDoc : '',
@@ -1166,5 +1177,48 @@ const getVisitFilters = async (req, res) => {
   }
 };
 
+const deleteVisit = async (req, res) => {
+  if (!['super_admin', 'admin'].includes(req.user.role)) {
+    return sendError(res, 'Only admins can delete visit logs.', 403);
+  }
+  const visitId = req.params.id;
+  const t = await sequelize.transaction();
+  try {
+    const [visits] = await sequelize.query(
+      'SELECT id FROM visits WHERE id = ? LIMIT 1',
+      { replacements: [visitId], transaction: t }
+    );
+    if (!visits[0]) {
+      await t.rollback();
+      return sendError(res, 'Visit not found', 404);
+    }
+
+    // Detach any linked follow-ups and delete attachments if table exists
+    try {
+      await sequelize.query('UPDATE followups SET visit_id = NULL WHERE visit_id = ?', {
+        replacements: [visitId],
+        transaction: t,
+      });
+    } catch (e) {}
+    try {
+      await sequelize.query('DELETE FROM visit_attachments WHERE visit_id = ?', {
+        replacements: [visitId],
+        transaction: t,
+      });
+    } catch (e) {}
+
+    await sequelize.query('DELETE FROM visits WHERE id = ?', {
+      replacements: [visitId],
+      transaction: t,
+    });
+
+    await t.commit();
+    return sendSuccess(res, 'Visit deleted permanently', { id: visitId });
+  } catch (err) {
+    await t.rollback();
+    return sendError(res, err.message, 500);
+  }
+};
+
 module.exports = {
-  getVisitFilters, listVisits, createVisit, getVisit, updateVisit, approveVisit, uploadAttachment, exportVisits };
+  getVisitFilters, listVisits, createVisit, getVisit, updateVisit, deleteVisit, approveVisit, uploadAttachment, exportVisits };
