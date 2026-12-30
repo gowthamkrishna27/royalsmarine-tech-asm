@@ -2,7 +2,9 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { clientService } from '../../services/clientService';
+import { reportApi } from '../../services/api';
 import { downloadBlob } from '../../hooks/useApi';
+import toast from 'react-hot-toast';
 import { PageSpinner } from '../../components/common/Spinner';
 import {
   ArchiveBoxArrowDownIcon,
@@ -31,6 +33,7 @@ export default function HarvestedTanks() {
   const [techFilter, setTechFilter] = useState('');
   const [farmerFilter, setFarmerFilter] = useState('');
   const [selectedTank, setSelectedTank] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   // 1. Fetch harvested tanks
   const { data: tanks = [], isLoading, error, refetch } = useQuery({
@@ -374,133 +377,25 @@ export default function HarvestedTanks() {
     filterMeta?.techs,
   ]);
 
-  // Export Table Data to CSV in exact Harvesting Data Sheet format
-  const handleExportCsv = () => {
-    if (!displayedTanks.length) return;
-    const row1 = ',,,,,,,,,,,,Harvesting Data Sheet,,,,,,,,,,,,,,,,,,';
-    const row2 = ',,,,,,,,,,,,,,Partial Harvest,,,,,Final Harvest,,,,,Total Material,,,,,,';
-    const headers = [
-      'S. No',
-      'ASM/RM',
-      'Farmer Name and Details',
-      'Mobile No',
-      'District',
-      'Village',
-      'Brand Name',
-      'Water Source',
-      'Salinity',
-      'Pond No. ',
-      'Pond Area (Acres)',
-      'Date of Stocking ',
-      'No. of Seed Stocked (Laksh)',
-      'Stocking density (Pcs/sqm)',
-      'Date of Partial Harvest',
-      'DOC at Partial Harvest',
-      'Count of Partial Harvest',
-      'Quantity  of Partial Harvest (Kgs)',
-      'Partial Harvestd Seed',
-      'Date of Final Harvest ',
-      'DOC at Final Harvest',
-      'Count Final  Harvest',
-      'Quantity at Final Harvest (Kgs)',
-      'Final Harvestd Seed',
-      'Total Quantity Harvested (Kgs)',
-      'Cumulative Feed Consumption (Kgs)',
-      ' FCR',
-      'Total No. Harvested',
-      'Survival (%)',
-      'Soil Type',
-      'Remarks'
-    ];
-
-    const rows = displayedTanks.map((t, idx) => {
-      const finalH = t.harvest_info?.final_harvest || null;
-      const partials = Array.isArray(t.harvest_info?.partial_harvests) ? t.harvest_info.partial_harvests : [];
-      const partial = partials[0] || null;
-
-      const areaAcres = parseFloat(t.area_acres || t.area || 0) || 0;
-      let seedStocked = 0;
-      if (t.stocking_quantity_lakhs) {
-        const raw = parseFloat(t.stocking_quantity_lakhs);
-        seedStocked = raw < 1000 ? Math.round(raw * 100000) : Math.round(raw);
-      }
-      let density = '';
-      if (seedStocked > 0 && areaAcres > 0) {
-        density = Math.round(seedStocked / (areaAcres * 4000));
-      }
-
-      // Partial and partial seed count
-      const partialDate = partial?.date || '';
-      const partialDoc = partial?.doc || '';
-      const partialCount = parseFloat(partial?.count) || '';
-      const partialQty = parseFloat(partial?.harvested_quantity || partial?.harvested_biomass || partial?.biomass || 0) || 0;
-      const partialSeed = (partialQty > 0 && partialCount > 0) ? Math.round(partialQty * partialCount) : 0;
-
-      // Final
-      const finalDate = finalH?.date || '';
-      const finalDoc = finalH?.doc || '';
-      const finalCount = parseFloat(finalH?.count) || '';
-      const finalQty = parseFloat(finalH?.harvested_quantity || finalH?.total_biomass || finalH?.harvested_biomass || 0) || 0;
-      const finalSeed = (finalQty > 0 && finalCount > 0) ? Math.round(finalQty * finalCount) : 0;
-
-      // Total Material
-      const totalQty = (partialQty + finalQty) || (finalQty || partialQty || 0);
-      const cumFeed = parseFloat(finalH?.total_feed || (t.fcr && totalQty ? totalQty * parseFloat(t.fcr) : 0)) || 0;
-      let fcr = '';
-      if (cumFeed > 0 && totalQty > 0) {
-        fcr = (cumFeed / totalQty).toFixed(2);
-      } else if (t.fcr) {
-        fcr = parseFloat(t.fcr) || '';
-      }
-      const totalNoHarvested = partialSeed + finalSeed;
-      let survival = '';
-      if (totalNoHarvested > 0 && seedStocked > 0) {
-        survival = Math.round((totalNoHarvested / seedStocked) * 100);
-      }
-
-      const soilType = t.soil_type || 'Black';
-      const remarks = finalH?.remarks || partial?.remarks || t.remarks || '';
-
-      return [
-        idx + 1,
-        `"${(t.manager_name || t.salesperson_name || '').replace(/"/g, '""')}"`,
-        `"${(t.company_name || t.contact_person || '').replace(/"/g, '""')}"`,
-        `"${(t.farmer_phone || '').replace(/"/g, '""')}"`,
-        `"${(t.district || '').replace(/"/g, '""')}"`,
-        `"${(t.village || '').replace(/"/g, '""')}"`,
-        `"${(t.feed_type || t.dealer_name || 'Premium').replace(/"/g, '""')}"`,
-        `"${(t.water_source || t.water_type || 'Creak+Canel').replace(/"/g, '""')}"`,
-        `"${(t.salinity || '').replace(/"/g, '""')}"`,
-        `"${(t.tank_number || t.pond_name || `Tank #${t.id}`).replace(/"/g, '""')}"`,
-        areaAcres || '',
-        `"${(t.seed_date ? String(t.seed_date).slice(0, 10) : '').replace(/"/g, '""')}"`,
-        seedStocked || '',
-        density || '',
-        partialDate,
-        partialDoc,
-        partialCount || '',
-        partialQty || '',
-        partialSeed,
-        finalDate,
-        finalDoc,
-        finalCount || '',
-        finalQty || '',
-        finalSeed,
-        totalQty || '',
-        cumFeed || '',
-        fcr || '',
-        totalNoHarvested || '',
-        survival || '',
-        `"${soilType.replace(/"/g, '""')}"`,
-        `"${remarks.replace(/"/g, '""')}"`,
-      ].join(',');
-    });
-
-    const csvContent = [row1, row2, headers.join(','), ...rows].join('\n');
-    downloadBlob(
-      new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }),
-      `Harvesting_Data_Sheet_${new Date().toISOString().slice(0, 10)}.csv`
-    );
+  // Export Harvest Data to formatted Excel sheet matching Harvesting Data Sheet template
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const res = await reportApi.export({
+        type: 'harvest_data',
+        region: regionFilter || undefined,
+        asm_id: asmFilter || undefined,
+        technician_id: techFilter || undefined,
+        salesperson_id: techFilter || undefined,
+        farmer_id: farmerFilter || undefined,
+      });
+      downloadBlob(res.data, 'harvest-data-report.xlsx');
+      toast.success('Harvest data exported');
+    } catch {
+      toast.error('Export failed');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const hasActiveFilters = Boolean(
@@ -529,13 +424,13 @@ export default function HarvestedTanks() {
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={handleExportCsv}
-            disabled={!displayedTanks.length}
+            onClick={handleExportExcel}
+            disabled={!displayedTanks.length || exporting}
             className="btn-secondary btn-sm text-xs inline-flex items-center gap-1.5 transition disabled:opacity-40"
-            title="Export Table to CSV"
+            title="Export Harvest Data to Excel"
           >
             <ArrowDownTrayIcon className="w-3.5 h-3.5 text-gray-400" />
-            <span>Export Harvest Data</span>
+            <span>{exporting ? 'Exporting...' : 'Export Harvest Data'}</span>
           </button>
           <Link
             to="/clients"
