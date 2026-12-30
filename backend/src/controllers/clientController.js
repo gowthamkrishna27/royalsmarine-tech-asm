@@ -2509,20 +2509,18 @@ const getHarvestedFcrTanksData = async (query = {}, user = {}) => {
     const finalBiomassNum = parseFloat(finalHarvest?.harvested_biomass || finalHarvest?.harvested_quantity || finalHarvest?.total_biomass || 0) || 0;
     const totalBiomassAll = partialBiomassSum + finalBiomassNum;
 
-    const countedPartialFeedVisitIds = new Set();
     const partialFeedSum = allPartialHarvests.reduce((sum, p) => {
       const directFeed = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
-      if (directFeed > 0) return sum + directFeed;
-      if (p.visit_id && String(p.visit_id) !== String(finalHarvest?.visit_id || '') && !countedPartialFeedVisitIds.has(String(p.visit_id))) {
-        const vf = parseFloat(String(p.visit_feed || 0).replace(/kg/i, '').trim()) || 0;
-        if (vf > 0) {
-          countedPartialFeedVisitIds.add(String(p.visit_id));
-          return sum + vf;
-        }
-      }
-      return sum;
+      return sum + (directFeed > 0 ? directFeed : 0);
     }, 0);
-    const finalFeedNum = parseFloat(String(finalHarvest?.total_feed || 0).replace(/kg/i, '').trim()) || 0;
+    let finalFeedNum = parseFloat(String(finalHarvest?.total_feed || 0).replace(/kg/i, '').trim()) || 0;
+    if (finalFeedNum <= 0 && partialFeedSum <= 0) {
+      // Fall back to the highest cumulative visit feed snapshot (never sum cumulative snapshots)
+      for (const p of allPartialHarvests) {
+        const vf = parseFloat(String(p.visit_feed || 0).replace(/kg/i, '').trim()) || 0;
+        if (vf > finalFeedNum) finalFeedNum = vf;
+      }
+    }
     const totalFeedAll = partialFeedSum + finalFeedNum;
 
     const combinedFcr = totalFeedAll > 0 && totalBiomassAll > 0
