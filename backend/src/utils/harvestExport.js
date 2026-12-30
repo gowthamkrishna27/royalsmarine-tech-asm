@@ -458,22 +458,10 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       ? Number(parseFloat(rawFcr).toFixed(2))
       : '';
     const totalNoHarvestedVal = partialSeedSum + finalSeedVal;
-    const rawSurvival =
-      finalHarvest?.survival_rate ??
-      finalHarvest?.survival ??
-      finalHarvest?.derived?.survival_percentage ??
-      finalHarvest?.derived?.survival ??
-      '';
-    const cleanedSurvival = rawSurvival !== '' && rawSurvival !== null && rawSurvival !== undefined
-      ? String(rawSurvival).replace(/%/g, '').trim()
-      : '';
-    const survivalEntry = (
-      cleanedSurvival !== '' &&
-      cleanedSurvival !== '—' &&
-      Number.isFinite(parseFloat(cleanedSurvival))
-    )
-      ? Number(parseFloat(cleanedSurvival).toFixed(2))
-      : '';
+    // Matches Total Harvest Summary (Partial + Final) survival: (totalHarvestedSeed / seedStocked) * 100
+    const survivalVal = totalNoHarvestedVal > 0 && seedStocked > 0
+      ? Number(((totalNoHarvestedVal / seedStocked) * 100).toFixed(1))
+      : 0;
 
     const tQtyCol = colToLetter(totalStartCol);
     const tFeedCol = colToLetter(totalStartCol + 1);
@@ -484,7 +472,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       cumFeedVal || '',
       fcrEntry,
       { formula: `IFERROR((${seedFormulaRefs.join('+')}),0)`, result: totalNoHarvestedVal },
-      survivalEntry
+      survivalVal
     );
 
     const soilType = r.soil_type || '';
@@ -503,8 +491,8 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     decimal2Cols.forEach((c) => {
       dataRow.getCell(c).numFmt = '0.00';
     });
-    // Survival (%) preserving decimals (e.g. 86.4)
-    dataRow.getCell(totalStartCol + 4).numFmt = '0.##';
+    // Survival (%) with 1 decimal place matching Total Harvest Summary (e.g. 101.3)
+    dataRow.getCell(totalStartCol + 4).numFmt = '0.0';
 
     // Borders & yellow formula column fills
     for (let c = 1; c <= totalCols; c += 1) {
