@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { clientService } from '../../services/clientService';
@@ -39,20 +39,37 @@ export default function SeedTracker() {
   }, [filterMeta?.techs, user?.id]);
 
   const { data = {}, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['field-seed-tanks', search, techId],
+    queryKey: ['field-seed-tanks', techId],
     queryFn: () =>
       clientService
         .getSeedTanks({
-          search: search || undefined,
           tech_id: techId || undefined,
           salesperson_id: techId || undefined,
         })
         .then((r) => r.data.data || {}),
+    placeholderData: keepPreviousData,
   });
 
-  const tanks = useMemo(() => data.tanks || [], [data.tanks]);
+  const tanks = useMemo(() => {
+    const allTanks = data.tanks || [];
+    const q = search.trim().toLowerCase();
+    if (!q) return allTanks;
+    return allTanks.filter((t) => {
+      const fields = [
+        t.company_name,
+        t.contact_person,
+        t.tank_number,
+        t.pond_name,
+        t.village,
+        t.district,
+        t.farmer_phone,
+        t.mobile,
+      ];
+      return fields.some((f) => String(f || '').toLowerCase().includes(q));
+    });
+  }, [data.tanks, search]);
 
-  if (isLoading) return <PageSpinner />;
+  if (isLoading && !data.tanks) return <PageSpinner />;
 
   if (isError) {
     return (
