@@ -400,7 +400,9 @@ const createVisit = async (req, res) => {
       }
       const targetPond = targetPondRows[0];
       if (targetPond?.status === 'harvested') {
-        return sendError(res, 'This tank has already completed its Final Harvest. New visits cannot be logged on this tank.', 400);
+        if (meeting_type && meeting_type !== 'casual') {
+          return sendError(res, 'This tank has already completed its Final Harvest. Only a Casual Visit can be logged on this tank.', 400);
+        }
       }
       const cycleStartedMs = targetPond?.cycle_started_at ? new Date(targetPond.cycle_started_at).getTime() : null;
       const [finalHarvestVisits] = await sequelize.query(
@@ -429,7 +431,9 @@ const createVisit = async (req, res) => {
             val => val !== null && val !== undefined && String(val).trim() !== ''
           );
           if (hasFinal) {
-            return sendError(res, 'This tank has already completed its Final Harvest. New visits cannot be logged on this tank.', 400);
+            if (meeting_type && meeting_type !== 'casual') {
+              return sendError(res, 'This tank has already completed its Final Harvest. Only a Casual Visit can be logged on this tank.', 400);
+            }
           }
         }
       }

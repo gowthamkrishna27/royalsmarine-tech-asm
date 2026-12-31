@@ -338,6 +338,17 @@ export default function VisitForm() {
     (!selectedClient.ponds || selectedClient.ponds.length === 0)
   );
 
+  const selectedTankObj = useMemo(
+    () => findTankInPonds(selectedClient?.ponds, watchedTankNumber || paramTank, watchedTankId),
+    [selectedClient, watchedTankNumber, watchedTankId, paramTank]
+  );
+
+  const isSelectedTankFinalHarvested = Boolean(
+    !isEdit &&
+    selectedTankObj &&
+    (selectedTankObj.has_final_harvest || selectedTankObj.status === 'harvested')
+  );
+
   useEffect(() => {
     if (!isEdit && isZeroTankFarmer) {
       if (meetingType !== 'casual') {
@@ -345,8 +356,10 @@ export default function VisitForm() {
       }
       if (watchedTankNumber) setValue('tank_number', '');
       if (watchedTankId) setValue('tank_id', '');
+    } else if (isSelectedTankFinalHarvested && meetingType !== 'casual') {
+      setValue('meeting_type', 'casual');
     }
-  }, [isEdit, isZeroTankFarmer, meetingType, watchedTankNumber, watchedTankId, setValue]);
+  }, [isEdit, isZeroTankFarmer, isSelectedTankFinalHarvested, meetingType, watchedTankNumber, watchedTankId, setValue]);
 
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
@@ -745,7 +758,13 @@ export default function VisitForm() {
     setLoading(true);
 
     if (!isEdit && isZeroTankFarmer && meetingType !== 'casual') {
-      toast.error('Farmers with 0 tanks can only log a Casual Visit.');
+      toast.error('Farmers with 0 tanks can only log a Conversion Purpose visit.');
+      setLoading(false);
+      return;
+    }
+
+    if (isSelectedTankFinalHarvested && meetingType !== 'casual') {
+      toast.error('This tank has already completed its Final Harvest. Only a Casual Visit can be logged on this tank.');
       setLoading(false);
       return;
     }
@@ -993,8 +1012,8 @@ export default function VisitForm() {
               <div className="w-full sm:w-80">
                 <label className="label text-[11px] mb-1">Meeting / Visit Type</label>
                 <select {...register('meeting_type')} className="input text-xs py-1">
-                  <option value="casual">Casual Visit</option>
-                  {!isZeroTankFarmer && (
+                  <option value="casual">{isZeroTankFarmer ? 'Conversion Purpose' : 'Casual Visit'}</option>
+                  {!isZeroTankFarmer && !isSelectedTankFinalHarvested && (
                     <>
                       <option value="water_quality">Water Quality</option>
                       <option value="feeding_details">Feeding Details</option>
@@ -1008,7 +1027,10 @@ export default function VisitForm() {
                   )}
                 </select>
                 {isZeroTankFarmer && (
-                  <p className="text-[10px] text-amber-700 mt-1">Only Casual Visit is available for farmers with 0 tanks.</p>
+                  <p className="text-[10px] text-amber-700 mt-1">Only Conversion Purpose is available for farmers with 0 tanks.</p>
+                )}
+                {!isZeroTankFarmer && isSelectedTankFinalHarvested && (
+                  <p className="text-[10px] text-amber-700 mt-1">Only Casual Visit is available for tanks that have completed Final Harvest.</p>
                 )}
               </div>
 
