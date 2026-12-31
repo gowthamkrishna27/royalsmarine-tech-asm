@@ -701,6 +701,50 @@ export default function VisitForm() {
     }
   }, [previousPartialHarvests, partialHarvests, finalHarvest.harvested_biomass, finalHarvest.harvested_quantity, finalHarvest.total_feed, feedingDetails.cumulative_feed]);
 
+  // Auto-calculate Feeding Details Total Biomass = (Current live seed * current ABW) / 1000
+  useEffect(() => {
+    if (meetingType !== 'feeding_details') return;
+    const rawSeed = (feedingDetails.seed_quantity !== '' && feedingDetails.seed_quantity !== null && feedingDetails.seed_quantity !== undefined)
+      ? parseFloat(feedingDetails.seed_quantity)
+      : (selectedTank?.stocking_quantity_lakhs !== undefined && selectedTank?.stocking_quantity_lakhs !== null && String(selectedTank.stocking_quantity_lakhs).trim() !== ''
+        ? parseFloat(selectedTank.stocking_quantity_lakhs)
+        : NaN);
+    const baseSeedCount = (Number.isFinite(rawSeed) && rawSeed > 0)
+      ? (rawSeed < 1000 ? Math.round(rawSeed * 100000) : Math.round(rawSeed))
+      : null;
+
+    const partialSeedSum = previousPartialHarvests.reduce((sum, p) => {
+      const explicitSeed = parseFloat(p?.seed_harvested);
+      if (!Number.isNaN(explicitSeed) && explicitSeed > 0) return sum + Math.round(explicitSeed);
+      const pQty = parseFloat(p?.harvested_quantity || p?.harvested_biomass || p?.biomass || 0);
+      const pCnt = parseFloat(p?.count || 0);
+      return sum + (!Number.isNaN(pQty) && pQty > 0 && !Number.isNaN(pCnt) && pCnt > 0 ? Math.round(pQty * pCnt) : 0);
+    }, 0);
+    const currentSeedCount = baseSeedCount !== null ? Math.max(0, baseSeedCount - partialSeedSum) : null;
+
+    const abwVal = parseFloat(feedingDetails.abw);
+    const biomassVal = (currentSeedCount !== null && Number.isFinite(abwVal) && abwVal > 0)
+      ? (currentSeedCount * abwVal) / 1000
+      : null;
+    const nextBiomass = biomassVal !== null ? biomassVal.toFixed(2) : '';
+
+    const feedVal = parseFloat(feedingDetails.cumulative_feed);
+    const nextFcr = (Number.isFinite(feedVal) && feedVal > 0 && biomassVal !== null && biomassVal > 0)
+      ? (feedVal / biomassVal).toFixed(2)
+      : '';
+
+    setFeedingDetails((prev) => {
+      if (String(prev.total_biomass ?? '') === nextBiomass && String(prev.fcr ?? '') === nextFcr) {
+        return prev;
+      }
+      return {
+        ...prev,
+        total_biomass: nextBiomass,
+        fcr: nextFcr,
+      };
+    });
+  }, [meetingType, feedingDetails.seed_quantity, feedingDetails.abw, feedingDetails.cumulative_feed, selectedTank, previousPartialHarvests]);
+
   // Medication handlers
   const addMedication = () => {
     if (isLocked) return;
@@ -1424,14 +1468,13 @@ export default function VisitForm() {
                   />
                 </div>
                 <div>
-                  <label className="label text-[11px] mb-1">Total Biomass (kg)</label>
+                  <label className="label text-[11px] mb-1">Total Biomass (kg) (Auto)</label>
                   <input
-                    type="number"
-                    step="0.1"
+                    type="text"
+                    readOnly
                     value={feedingDetails.total_biomass ?? ''}
-                    onChange={e => setFeedingDetails(p => ({ ...p, total_biomass: e.target.value }))}
-                    placeholder="kg"
-                    className="input text-xs py-1"
+                    placeholder="Auto ((Seed × ABW) / 1000)"
+                    className="input text-xs py-1 bg-gray-50 text-gray-700 font-mono"
                   />
                 </div>
                 <div>
