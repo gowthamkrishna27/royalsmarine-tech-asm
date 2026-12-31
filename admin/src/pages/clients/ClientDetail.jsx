@@ -375,7 +375,12 @@ export default function ClientDetail() {
           {/* Recent Visits */}
           <div>
             <div className="card-header border-t border-gray-100 flex items-center justify-between">
-              <h3 className="font-semibold text-gray-900">Recent Visits</h3>
+              <h3 className="font-semibold text-gray-900 flex items-center gap-2">
+                Recent Visits
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                  {c.stats?.visit_count || 0}
+                </span>
+              </h3>
               <Link to={`/visits?client_id=${id}`} className="text-xs text-blue-600 hover:underline">View all</Link>
             </div>
             <div className="divide-y divide-gray-50">
