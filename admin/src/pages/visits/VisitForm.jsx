@@ -975,7 +975,6 @@ export default function VisitForm() {
                   <option value="final_harvest">Final Harvest</option>
                   <option value="harvest_details">Harvest Details</option>
                   <option value="sampling_data">Sampling Data</option>
-                  <option value="all">All Details (Full Inspection)</option>
                 </select>
               </div>
 
