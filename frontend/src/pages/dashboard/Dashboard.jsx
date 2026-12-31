@@ -584,6 +584,14 @@ function ManagerDashboard({ data }) {
             setModalType('my_techs');
           }}
         />
+        <StatCard
+          label="Harvested Tanks"
+          value={data.harvested_tanks ?? 'View'}
+          icon={ArchiveBoxArrowDownIcon}
+          color="amber"
+          sub="Start New Cycle"
+          to="/harvested-tanks"
+        />
       </div>
 
       <VisitLogsCard visits={data.recent_visits} showSalesperson={true} />

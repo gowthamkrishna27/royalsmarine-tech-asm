@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { clientService } from '../../services/clientService';
 import { reportApi } from '../../services/api';
 import { downloadBlob } from '../../hooks/useApi';
@@ -19,6 +20,7 @@ import {
   ArrowDownTrayIcon,
   TableCellsIcon,
   ScaleIcon,
+  ArrowPathIcon,
 } from '@heroicons/react/24/outline';
 
 export default function HarvestedTanks() {
@@ -915,6 +917,39 @@ export default function HarvestedTanks() {
 // FULL TANK DETAIL MODAL: CLEAN & MINIMAL
 // ----------------------------------------------------
 export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
+  const { hasRole } = useAuth();
+  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager');
+  const queryClient = useQueryClient();
+  const [showNewCycleForm, setShowNewCycleForm] = useState(false);
+  const [cycleSeedDate, setCycleSeedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cycleSeedQty, setCycleSeedQty] = useState('');
+  const [cycleDoc, setCycleDoc] = useState('0');
+  const [startingCycle, setStartingCycle] = useState(false);
+
+  const handleStartNewCycle = async () => {
+    setStartingCycle(true);
+    try {
+      await clientService.startNewCycle(tank.id, {
+        seed_date: cycleSeedDate || undefined,
+        stocking_quantity_lakhs: cycleSeedQty !== '' ? cycleSeedQty : undefined,
+        doc: cycleDoc !== '' ? cycleDoc : 0,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['seed-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['client'] }),
+        queryClient.invalidateQueries({ queryKey: ['clients'] }),
+      ]);
+      toast.success('Tank moved to new cycle successfully');
+      onClose();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to move tank to new cycle');
+    } finally {
+      setStartingCycle(false);
+    }
+  };
+
   const finalH = tank.harvest_info?.final_harvest || null;
   const hasFinalData = Boolean(
     finalH && Object.values(finalH).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
@@ -1317,15 +1352,90 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
           </div>
         </div>
 
+        {/* Inline New Cycle Form */}
+        {canStartNewCycle && showNewCycleForm && (
+          <div className="px-5 py-3.5 bg-emerald-50 border-t border-emerald-200 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <ArrowPathIcon className="w-4 h-4 text-emerald-600" />
+                Start New Cycle for {tank.tank_number || tank.pond_name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNewCycleForm(false)}
+                className="text-xs text-gray-500 hover:text-gray-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">New Seed Date</label>
+                <input
+                  type="date"
+                  value={cycleSeedDate}
+                  onChange={(e) => setCycleSeedDate(e.target.value)}
+                  className="input text-xs py-1 bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">Seed Stocking Qty (Lakhs)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={cycleSeedQty}
+                  onChange={(e) => setCycleSeedQty(e.target.value)}
+                  placeholder="e.g. 2.50"
+                  className="input text-xs py-1 bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">Initial DOC</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={cycleDoc}
+                  onChange={(e) => setCycleDoc(e.target.value)}
+                  className="input text-xs py-1 bg-white font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={startingCycle}
+                onClick={handleStartNewCycle}
+                className="btn-sm inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold cursor-pointer transition"
+              >
+                <ArrowPathIcon className="w-3.5 h-3.5" />
+                {startingCycle ? 'Moving...' : 'Confirm New Cycle'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Modal Footer */}
-        <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between shrink-0">
-          <Link
-            to={`/clients/${tank.client_id}`}
-            className="btn-secondary btn-sm text-xs inline-flex items-center gap-1.5"
-          >
-            <UserIcon className="w-3.5 h-3.5" />
-            <span>Farmer Profile</span>
-          </Link>
+        <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <Link
+              to={`/clients/${tank.client_id}`}
+              className="btn-secondary btn-sm text-xs inline-flex items-center gap-1.5"
+            >
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>Farmer Profile</span>
+            </Link>
+            {canStartNewCycle && !showNewCycleForm && (
+              <button
+                type="button"
+                onClick={() => setShowNewCycleForm(true)}
+                className="btn-sm inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold cursor-pointer transition"
+              >
+                <ArrowPathIcon className="w-3.5 h-3.5" />
+                <span>Start New Cycle</span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"

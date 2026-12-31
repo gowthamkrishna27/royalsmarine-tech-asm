@@ -3,13 +3,14 @@ import { useAuth } from '../context/AuthContext';
 import { formatRole } from '../constants';
 import {
   HomeIcon, UsersIcon, BuildingOfficeIcon, MapPinIcon, BellIcon,
-  ChartBarIcon, Cog6ToothIcon, MapIcon,
+  ChartBarIcon, Cog6ToothIcon, MapIcon, ArchiveBoxArrowDownIcon,
 } from '@heroicons/react/24/outline';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: HomeIcon, roles: ['*'] },
   { to: '/clients', label: 'Farmers', icon: BuildingOfficeIcon, roles: ['*'] },
   { to: '/visits', label: 'Visits', icon: MapPinIcon, roles: ['super_admin','admin','sales_manager','sales_executive'] },
+  { to: '/harvested-tanks', label: 'Harvested Tanks', icon: ArchiveBoxArrowDownIcon, roles: ['super_admin','admin','sales_manager'] },
   { to: '/followups', label: 'Follow-ups', icon: BellIcon, roles: ['super_admin','admin','sales_manager','sales_executive'] },
   { to: '/map', label: 'Map', icon: MapIcon, roles: ['super_admin','admin','backend_ops','sales_manager','sales_executive','management'] },
   { to: '/reports', label: 'Reports', icon: ChartBarIcon, roles: ['super_admin','admin','sales_manager','sales_executive','management'] },

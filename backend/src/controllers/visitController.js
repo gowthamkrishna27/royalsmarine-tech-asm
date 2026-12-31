@@ -375,12 +375,12 @@ const createVisit = async (req, res) => {
       let targetPondRows = [];
       if (tank_id) {
         [targetPondRows] = await sequelize.query(
-          'SELECT id, status, tank_number, pond_name FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+          'SELECT * FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1',
           { replacements: [tank_id] }
         );
       } else {
         [targetPondRows] = await sequelize.query(
-          'SELECT id, status, tank_number, pond_name FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL LIMIT 1',
+          'SELECT * FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL LIMIT 1',
           { replacements: [client_id, client_id, tank_number, tank_number] }
         );
       }
@@ -388,8 +388,9 @@ const createVisit = async (req, res) => {
       if (targetPond?.status === 'harvested') {
         return sendError(res, 'This tank has already completed its Final Harvest. New visits cannot be logged on this tank.', 400);
       }
+      const cycleStartedMs = targetPond?.cycle_started_at ? new Date(targetPond.cycle_started_at).getTime() : null;
       const [finalHarvestVisits] = await sequelize.query(
-        `SELECT harvest_details FROM visits
+        `SELECT created_at, harvest_details FROM visits
          WHERE (tank_id = ? OR (client_id = ? AND tank_number = ?))
            AND deleted_at IS NULL
            AND harvest_details IS NOT NULL AND harvest_details != ''`,
@@ -402,6 +403,9 @@ const createVisit = async (req, res) => {
         }
       );
       for (const fhRow of finalHarvestVisits) {
+        if (cycleStartedMs && fhRow.created_at && new Date(fhRow.created_at).getTime() < cycleStartedMs) {
+          continue;
+        }
         let hd = fhRow.harvest_details;
         if (typeof hd === 'string') {
           try { hd = JSON.parse(hd); } catch (e) {}

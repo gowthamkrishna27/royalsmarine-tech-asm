@@ -14,6 +14,7 @@ export const clientService = {
   addPond: (clientId, data) => api.post(`/clients/${clientId}/ponds`, data),
   updatePond: (clientId, pondId, data) => api.put(`/clients/${clientId}/ponds/${pondId}`, data),
   deletePond: (clientId, pondId) => api.delete(`/clients/${clientId}/ponds/${pondId}`),
+  startNewCycle: (pondId, data) => api.post(`/clients/tanks/${pondId}/new-cycle`, data),
   getMapLocations: (params) => api.get('/clients/map-locations', { params }),
   getFcrTanks: (params) => api.get('/clients/fcr-tanks', { params }),
   getCountTanks: (params) => api.get('/clients/count-tanks', { params }),

@@ -908,11 +908,17 @@ const getClient = async (req, res) => {
         let hasFinalHarvest = pond.status === 'harvested';
 
         for (const v of visits) {
+          if (pond.cycle_started_at && v.created_at && new Date(v.created_at).getTime() < new Date(pond.cycle_started_at).getTime()) {
+            continue;
+          }
           let hd = v.harvest_details;
           let fd = v.feeding_details;
           if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch(e){} }
           if (typeof fd === 'string') { try { fd = JSON.parse(fd); } catch(e){} }
 
+          if (pond.cycle_started_at && v.created_at && new Date(v.created_at).getTime() < new Date(pond.cycle_started_at).getTime()) {
+            continue;
+          }
           if (v.meeting_type === 'final_harvest') {
             hasFinalHarvest = true;
           }
@@ -3594,7 +3600,109 @@ const exportSeedTanks = async (req, res) => {
   }
 };
 
+let _pondCycleColChecked = false;
+const ensurePondCycleCol = async () => {
+  if (_pondCycleColChecked) return true;
+  try {
+    const [cols] = await sequelize.query(
+      `SELECT COLUMN_NAME FROM information_schema.columns
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ponds' AND COLUMN_NAME = 'cycle_started_at'`
+    );
+    if (cols.length === 0) {
+      await sequelize.query('ALTER TABLE ponds ADD COLUMN cycle_started_at DATETIME NULL');
+    }
+    _pondCycleColChecked = true;
+    return true;
+  } catch (err) {
+    console.warn('Could not ensure ponds.cycle_started_at column:', err.message);
+    return false;
+  }
+};
+
+const startNewCycle = async (req, res) => {
+  if (!['super_admin', 'admin', 'sales_manager'].includes(req.user.role)) {
+    return sendError(res, 'Only Admin and ASM can move a harvested tank to a new cycle.', 403);
+  }
+  const pondId = req.params.pondId;
+  const { seed_date, stocking_quantity_lakhs, doc } = req.body || {};
+
+  try {
+    await ensurePondCycleCol();
+    const [pondRows] = await sequelize.query(
+      'SELECT * FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      { replacements: [pondId] }
+    );
+    const pond = pondRows[0];
+    if (!pond) return sendError(res, 'Tank not found', 404);
+
+    if (req.user.role === 'sales_manager') {
+      const [allowed] = await sequelize.query(
+        `SELECT p.id FROM ponds p
+         LEFT JOIN clients c ON p.client_id = c.id
+         LEFT JOIN users psp ON p.assigned_salesperson_id = psp.id
+         WHERE p.id = ?
+           AND (
+             p.assigned_manager_id = ?
+             OR psp.manager_id = ?
+             OR c.assigned_manager_id = ?
+             OR c.assigned_salesperson_id IN (SELECT id FROM users WHERE manager_id = ? AND deleted_at IS NULL)
+           )
+         LIMIT 1`,
+        { replacements: [pondId, req.user.id, req.user.id, req.user.id, req.user.id] }
+      );
+      if (!allowed[0]) {
+        return sendError(res, 'Access denied: This tank is not assigned to your team.', 403);
+      }
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const nextSeedDate = (seed_date && String(seed_date).trim()) ? String(seed_date).trim().slice(0, 10) : today;
+    const rawQty = stocking_quantity_lakhs !== undefined && stocking_quantity_lakhs !== null && String(stocking_quantity_lakhs).trim() !== ''
+      ? parseFloat(stocking_quantity_lakhs)
+      : null;
+    const nextStockQty = rawQty !== null && Number.isFinite(rawQty) ? rawQty : null;
+    const rawDoc = doc !== undefined && doc !== null && String(doc).trim() !== '' ? parseInt(doc, 10) : 0;
+    const nextDoc = Number.isFinite(rawDoc) ? Math.max(0, rawDoc) : 0;
+
+    const pondCols = await getPondDocCols();
+    const setParts = [
+      "status = 'active'",
+      'seed_date = ?',
+      'stocking_quantity_lakhs = ?',
+      'fcr = NULL',
+      'abw = NULL',
+      'total_biomass = NULL',
+      'cycle_started_at = NOW()',
+      'updated_at = NOW()',
+    ];
+    const replacements = [nextSeedDate, nextStockQty];
+    if (pondCols.hasDoc) {
+      setParts.push('doc = ?');
+      replacements.push(nextDoc);
+      if (pondCols.hasDocDate) {
+        setParts.push('doc_date = ?');
+        replacements.push(today);
+      }
+    }
+    replacements.push(pondId);
+
+    await sequelize.query(
+      `UPDATE ponds SET ${setParts.join(', ')} WHERE id = ? AND deleted_at IS NULL`,
+      { replacements }
+    );
+
+    const [updatedRows] = await sequelize.query('SELECT * FROM ponds WHERE id = ? LIMIT 1', {
+      replacements: [pondId],
+    });
+    return sendSuccess(res, 'Tank moved to new cycle successfully', updatedRows[0] || { id: pondId, status: 'active' });
+  } catch (err) {
+    console.error('startNewCycle error:', err);
+    return sendError(res, err.message, 500);
+  }
+};
+
 module.exports = {
+  startNewCycle,
   listDealers,
   listCountTanks,
   exportCountTanks,

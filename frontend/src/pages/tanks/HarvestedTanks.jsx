@@ -1,38 +1,128 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { clientService } from '../../services/clientService';
 import { reportApi } from '../../services/api';
 import { downloadBlob } from '../../hooks/useApi';
 import { PageSpinner } from '../../components/common/Spinner';
-import { TableSkeleton } from '../../components/common/Skeleton';
 import toast from 'react-hot-toast';
 import {
   ArchiveBoxArrowDownIcon,
   MagnifyingGlassIcon,
-  MapPinIcon,
-  PhoneIcon,
   UserIcon,
-  CalendarDaysIcon,
-  BeakerIcon,
-  ScaleIcon,
   XMarkIcon,
-  ArrowTopRightOnSquareIcon,
   ArrowDownTrayIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ChartBarIcon,
-  BuildingOfficeIcon,
+  ArrowLeftIcon,
+  ArrowPathIcon,
 } from '@heroicons/react/24/outline';
 
+const getSurvivalColor = (num) => {
+  if (!Number.isFinite(num)) return 'text-gray-700';
+  if (num < 50) return 'text-red-600';
+  if (num <= 100) return 'text-blue-600';
+  return 'text-emerald-600';
+};
+
+const getTankMetrics = (tank) => {
+  const finalH = tank.harvest_info?.final_harvest || null;
+  const partials = Array.isArray(tank.harvest_info?.partial_harvests)
+    ? tank.harvest_info.partial_harvests
+    : [];
+  const visits = Array.isArray(tank.visits_history) ? tank.visits_history : [];
+
+  const finalBiomassRaw = finalH?.harvested_biomass || finalH?.harvested_quantity || finalH?.total_biomass || null;
+  const finalBiomassNum = parseFloat(finalBiomassRaw || 0) || 0;
+  const partialBiomassSum = partials.reduce(
+    (sum, p) => sum + (parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0),
+    0
+  );
+  const totalBiomass = partialBiomassSum + finalBiomassNum;
+
+  const finalVisit = finalH?.visit_id ? visits.find((v) => String(v.id) === String(finalH.visit_id)) : null;
+  const finalFeedRaw = finalH?.total_feed
+    || finalH?.feed
+    || finalH?.cumulative_feed
+    || finalVisit?.harvest_details?.derived?.total_feed
+    || finalVisit?.feeding_details?.cumulative_feed
+    || finalVisit?.feeding_details?.total_feed
+    || null;
+  const partialFeedSum = partials.reduce((sum, p) => {
+    const direct = parseFloat(p.total_feed || p.feed || p.feed_consumption || p.cumulative_feed || 0) || 0;
+    return sum + (direct > 0 ? direct : 0);
+  }, 0);
+  let finalFeedNum = parseFloat(String(finalFeedRaw || 0).replace(/kg/i, '').trim()) || 0;
+  if (finalFeedNum <= 0 && partialFeedSum <= 0) {
+    for (const p of partials) {
+      if (!p.visit_id) continue;
+      const pv = visits.find((v) => String(v.id) === String(p.visit_id));
+      const vf = parseFloat(pv?.harvest_details?.derived?.total_feed || pv?.feeding_details?.cumulative_feed || 0) || 0;
+      if (vf > finalFeedNum) finalFeedNum = vf;
+    }
+  }
+  const totalFeed = partialFeedSum + finalFeedNum;
+  const fcr = totalFeed > 0 && totalBiomass > 0
+    ? (totalFeed / totalBiomass).toFixed(2)
+    : (finalH?.fcr || tank.fcr || null);
+
+  const partialSeedSum = partials.reduce((sum, p) => {
+    const b = parseFloat(p.harvested_biomass || p.harvested_quantity || p.biomass || 0) || 0;
+    const c = parseFloat(p.count || 0) || 0;
+    return sum + (b > 0 && c > 0 ? b * c : 0);
+  }, 0);
+  const finalCountNum = parseFloat(finalH?.count || 0) || 0;
+  const totalSeedHarvested = partialSeedSum + (finalBiomassNum > 0 && finalCountNum > 0 ? finalBiomassNum * finalCountNum : 0);
+  const rawSeed = parseFloat(tank.stocking_quantity_lakhs);
+  const seedStocked = Number.isFinite(rawSeed) && rawSeed > 0 ? (rawSeed < 1000 ? rawSeed * 100000 : rawSeed) : 0;
+  const survivalNum = totalSeedHarvested > 0 && seedStocked > 0
+    ? (totalSeedHarvested / seedStocked) * 100
+    : parseFloat(finalH?.survival_rate);
+
+  return {
+    finalH,
+    partials,
+    visits,
+    finalBiomassNum,
+    finalFeedNum,
+    totalBiomass,
+    totalFeed,
+    fcr,
+    survivalNum: Number.isFinite(survivalNum) ? survivalNum : NaN,
+    hasFinal: Boolean(tank.has_final_harvest || tank.status === 'harvested' || (finalH && Object.values(finalH).some((v) => v !== null && v !== undefined && String(v).trim() !== ''))),
+  };
+};
+
 export default function HarvestedTanks() {
+  const { hasRole } = useAuth();
+  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager');
   const [search, setSearch] = useState('');
   const [districtFilter, setDistrictFilter] = useState('');
-  const [cultureFilter, setCultureFilter] = useState('');
   const [selectedTank, setSelectedTank] = useState(null);
+  const [openNewCycleOnModal, setOpenNewCycleOnModal] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
-  const handleExportHarvestData = async () => {
+  const { data: rawTanks = [], isLoading, error, refetch } = useQuery({
+    queryKey: ['harvested-tanks'],
+    queryFn: () => clientService.getHarvestedTanks({}).then((r) => r.data.data || []),
+    placeholderData: keepPreviousData,
+  });
+
+  const districts = useMemo(
+    () => Array.from(new Set(rawTanks.map((t) => t.district).filter(Boolean))).sort(),
+    [rawTanks]
+  );
+
+  const tanks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rawTanks.filter((t) => {
+      if (districtFilter && String(t.district || '') !== districtFilter) return false;
+      if (!q) return true;
+      return [t.company_name, t.contact_person, t.tank_number, t.pond_name, t.village, t.district, t.farmer_phone]
+        .some((f) => String(f || '').toLowerCase().includes(q));
+    });
+  }, [rawTanks, search, districtFilter]);
+
+  const handleExport = async () => {
     setDownloading(true);
     try {
       const res = await reportApi.export({
@@ -48,691 +138,403 @@ export default function HarvestedTanks() {
     }
   };
 
-  const { data: tanks = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['harvested-tanks', search, districtFilter, cultureFilter],
-    queryFn: () =>
-      clientService
-        .getHarvestedTanks({
-          search: search || undefined,
-          district: districtFilter || undefined,
-          culture_type: cultureFilter || undefined,
-        })
-        .then((r) => r.data.data || []),
-  });
-
-  // Calculate high-level summary metrics
-  const summary = useMemo(() => {
-    const totalTanks = tanks.length;
-    let totalAcres = 0;
-    let totalBiomass = 0;
-    let docSum = 0;
-    let docCount = 0;
-
-    tanks.forEach((t) => {
-      const acres = parseFloat(t.area_acres || t.area || 0);
-      if (!isNaN(acres)) totalAcres += acres;
-
-      const finalH = t.harvest_info?.final_harvest;
-      if (finalH) {
-        const biomass = parseFloat(finalH.total_biomass || 0);
-        if (!isNaN(biomass)) totalBiomass += biomass;
-        const doc = parseInt(finalH.doc, 10);
-        if (!isNaN(doc) && doc > 0) {
-          docSum += doc;
-          docCount += 1;
-        }
-      }
-    });
-
-    return {
-      totalTanks,
-      totalAcres: totalAcres.toFixed(2),
-      totalBiomass: totalBiomass > 0 ? `${totalBiomass.toLocaleString()} kg` : '-',
-      avgDoc: docCount > 0 ? `${Math.round(docSum / docCount)} Days` : '-',
-    };
-  }, [tanks]);
-
-  // Distinct districts and culture types for filtering
-  const districts = useMemo(() => {
-    return Array.from(new Set(tanks.map((t) => t.district).filter(Boolean))).sort();
-  }, [tanks]);
-
-  const cultureTypes = useMemo(() => {
-    return Array.from(new Set(tanks.map((t) => t.culture_type).filter(Boolean))).sort();
-  }, [tanks]);
+  if (isLoading && rawTanks.length === 0) return <PageSpinner />;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 py-6 fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-gray-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-600">
-              <ArchiveBoxArrowDownIcon className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Harvested Tanks</h1>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Complete harvest records, yield performance, water quality tests, and specifications of harvested ponds
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={handleExportHarvestData}
-            disabled={downloading}
-            className="btn-secondary btn-sm flex items-center gap-1.5 text-xs disabled:opacity-50"
-            title="Download Harvesting Data Sheet"
-          >
-            <ArrowDownTrayIcon className="w-4 h-4 text-gray-500" />
-            <span>{downloading ? 'Downloading...' : 'Export Harvest Data'}</span>
-          </button>
+    <div className="space-y-4 max-w-5xl mx-auto pb-8 fade-in">
+      {/* Minimal Header */}
+      <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-200">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Link
             to="/dashboard"
-            className="btn-secondary btn-sm flex items-center gap-1.5 text-xs"
+            className="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-500 hover:text-gray-900 transition shrink-0"
+            aria-label="Back to Dashboard"
           >
-            ← Back to Dashboard
+            <ArrowLeftIcon className="w-4 h-4" />
           </Link>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-gray-900 truncate">Harvested Tanks</h1>
+            <p className="text-xs text-gray-500">{tanks.length} {tanks.length === 1 ? 'tank' : 'tanks'}</p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={downloading}
+          className="btn-secondary btn-sm inline-flex items-center gap-1.5 text-xs shrink-0"
+        >
+          <ArrowDownTrayIcon className="w-4 h-4" />
+          <span className="hidden sm:inline">{downloading ? 'Exporting...' : 'Export Excel'}</span>
+        </button>
       </div>
 
-      {/* Metric Cards Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-amber-50 to-white border-amber-200">
-          <div className="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700">
-            <ArchiveBoxArrowDownIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-amber-800">Harvested Tanks</p>
-            <p className="text-xl font-bold text-gray-900">{summary.totalTanks}</p>
-          </div>
-        </div>
-
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-blue-50 to-white border-blue-200">
-          <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-700">
-            <ChartBarIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-blue-800">Total Harvest Area</p>
-            <p className="text-xl font-bold text-gray-900">{summary.totalAcres} <span className="text-xs font-normal text-gray-500">Acres</span></p>
-          </div>
-        </div>
-
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-emerald-50 to-white border-emerald-200">
-          <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-700">
-            <ScaleIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-emerald-800">Total Biomass</p>
-            <p className="text-xl font-bold text-gray-900">{summary.totalBiomass}</p>
-          </div>
-        </div>
-
-        <div className="card p-4 flex items-center gap-3.5 bg-gradient-to-br from-indigo-50 to-white border-indigo-200">
-          <div className="w-10 h-10 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700">
-            <ClockIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-indigo-800">Avg. Culture Period</p>
-            <p className="text-xl font-bold text-gray-900">{summary.avgDoc}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="card p-4">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          {/* Search box */}
-          <div className="relative flex-1">
-            <MagnifyingGlassIcon className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Search by tank number, farmer name, phone, village, district..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="input pl-10 text-sm py-2 w-full"
-            />
-          </div>
-
-          {/* District filter */}
-          {districts.length > 0 && (
-            <select
-              value={districtFilter}
-              onChange={(e) => setDistrictFilter(e.target.value)}
-              className="input text-sm py-2 sm:w-44"
+      {/* Compact Filters */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <MagnifyingGlassIcon className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search farmer, tank, village..."
+            className="input pl-9 pr-8 text-xs sm:text-sm py-2 w-full"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              aria-label="Clear search"
             >
-              <option value="">All Districts</option>
-              {districts.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {/* Culture Type filter */}
-          {cultureTypes.length > 0 && (
-            <select
-              value={cultureFilter}
-              onChange={(e) => setCultureFilter(e.target.value)}
-              className="input text-sm py-2 sm:w-48"
-            >
-              <option value="">All Culture Types</option>
-              {cultureTypes.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              <XMarkIcon className="w-4 h-4" />
+            </button>
           )}
         </div>
+        {districts.length > 0 && (
+          <select
+            value={districtFilter}
+            onChange={(e) => setDistrictFilter(e.target.value)}
+            className="input text-xs sm:text-sm py-2 sm:w-44 shrink-0"
+          >
+            <option value="">All Districts</option>
+            {districts.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {/* Content Area */}
-      {isLoading ? (
-        <TableSkeleton rows={5} cols={6} />
-      ) : error ? (
-        <div className="card p-8 text-center text-red-600 bg-red-50 border-red-200">
-          <p className="font-semibold">Failed to load harvested tanks</p>
-          <p className="text-xs mt-1 text-gray-600">{error.message}</p>
-          <button onClick={() => refetch()} className="btn-secondary btn-sm mt-3">
-            Retry
-          </button>
+      {/* Error State */}
+      {error ? (
+        <div className="card p-6 text-center space-y-2">
+          <p className="text-sm font-medium text-gray-900">Could not load harvested tanks</p>
+          <button type="button" onClick={() => refetch()} className="btn-secondary btn-sm mx-auto">Retry</button>
         </div>
       ) : tanks.length === 0 ? (
-        <div className="card p-12 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-500 mx-auto flex items-center justify-center mb-4">
-            <ArchiveBoxArrowDownIcon className="w-8 h-8" />
-          </div>
-          <h3 className="text-base font-bold text-gray-900">No Harvested Tanks Found</h3>
-          <p className="text-xs text-gray-500 max-w-md mx-auto mt-1 mb-6">
-            Tanks are automatically marked as harvested when a harvest test is logged during a field visit, or when set to "Harvested" in the farmer's pond details.
+        <div className="card p-10 text-center space-y-2">
+          <ArchiveBoxArrowDownIcon className="w-8 h-8 text-gray-300 mx-auto" />
+          <p className="text-sm font-semibold text-gray-800">No harvested tanks found</p>
+          <p className="text-xs text-gray-500">
+            {search || districtFilter ? 'Try clearing your filters.' : 'Completed harvest tanks will appear here.'}
           </p>
-          <Link to="/clients" className="btn-primary btn-sm inline-flex items-center gap-1.5">
-            <BuildingOfficeIcon className="w-4 h-4" />
-            <span>View Farmers & Tanks</span>
-          </Link>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {tanks.map((tank) => (
-            <TankCard
-              key={tank.id}
-              tank={tank}
-              onViewDetails={() => setSelectedTank(tank)}
-            />
-          ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {tanks.map((tank) => {
+            const m = getTankMetrics(tank);
+            return (
+              <div
+                key={tank.id}
+                className="bg-white border border-gray-200 rounded-xl overflow-hidden flex flex-col hover:border-gray-300 transition"
+              >
+                <div className="p-3.5 space-y-2.5 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-gray-900 truncate">
+                        {tank.tank_number || tank.pond_name || `Tank #${tank.id}`}
+                      </h3>
+                      <p className="text-xs text-gray-500 truncate">
+                        {tank.company_name || '—'}
+                        {tank.village ? ` · ${tank.village}` : ''}
+                      </p>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${m.hasFinal ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
+                      {m.hasFinal ? 'Harvested' : 'Partial'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] bg-gray-50 rounded-lg p-2 border border-gray-100">
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Biomass</span>
+                      <span className="font-semibold font-mono text-gray-900">
+                        {m.totalBiomass > 0 ? `${Math.round(m.totalBiomass).toLocaleString()} kg` : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">FCR</span>
+                      <span className="font-semibold font-mono text-blue-700">
+                        {m.fcr || '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-gray-400 block">Survival</span>
+                      <span className={`font-semibold font-mono ${getSurvivalColor(m.survivalNum)}`}>
+                        {Number.isFinite(m.survivalNum) ? `${m.survivalNum.toFixed(1)}%` : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-3.5 py-2 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setOpenNewCycleOnModal(false); setSelectedTank(tank); }}
+                    className="text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+                  >
+                    Details
+                  </button>
+                  {canStartNewCycle && (
+                    <button
+                      type="button"
+                      onClick={() => { setOpenNewCycleOnModal(true); setSelectedTank(tank); }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition"
+                    >
+                      <ArrowPathIcon className="w-3.5 h-3.5" />
+                      Start New Cycle
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Tank Full Details Modal */}
       {selectedTank && (
         <TankDetailModal
           tank={selectedTank}
-          onClose={() => setSelectedTank(null)}
+          initialShowNewCycle={openNewCycleOnModal}
+          onClose={() => { setSelectedTank(null); setOpenNewCycleOnModal(false); }}
         />
       )}
     </div>
   );
 }
 
-// ----------------------------------------------------
-// TANK CARD
-// ----------------------------------------------------
-function TankCard({ tank, onViewDetails }) {
-  const finalH = tank.harvest_info?.final_harvest || null;
-  const partials = Array.isArray(tank.harvest_info?.partial_harvests)
-    ? tank.harvest_info.partial_harvests
-    : [];
+function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
+  const { hasRole } = useAuth();
+  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager');
+  const queryClient = useQueryClient();
+  const [showNewCycleForm, setShowNewCycleForm] = useState(Boolean(initialShowNewCycle && canStartNewCycle));
+  const [cycleSeedDate, setCycleSeedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cycleSeedQty, setCycleSeedQty] = useState('');
+  const [cycleDoc, setCycleDoc] = useState('0');
+  const [startingCycle, setStartingCycle] = useState(false);
+
+  const m = getTankMetrics(tank);
+
+  const handleStartNewCycle = async () => {
+    setStartingCycle(true);
+    try {
+      await clientService.startNewCycle(tank.id, {
+        seed_date: cycleSeedDate || undefined,
+        stocking_quantity_lakhs: cycleSeedQty !== '' ? cycleSeedQty : undefined,
+        doc: cycleDoc !== '' ? cycleDoc : 0,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['field-seed-tanks'] }),
+        queryClient.invalidateQueries({ queryKey: ['client'] }),
+        queryClient.invalidateQueries({ queryKey: ['clients'] }),
+      ]);
+      toast.success('Tank moved to new cycle');
+      onClose();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to move tank to new cycle');
+    } finally {
+      setStartingCycle(false);
+    }
+  };
 
   return (
-    <div className="card hover:shadow-md transition-all duration-200 border-gray-200 flex flex-col justify-between overflow-hidden">
-      {/* Top Banner */}
-      <div className="p-4 border-b border-gray-100 bg-gray-50/60 flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold text-gray-900">
+    <div
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-gray-900 truncate">
               {tank.tank_number || tank.pond_name || `Tank #${tank.id}`}
-            </span>
-            <span className="badge badge-yellow text-[10px] font-semibold uppercase tracking-wider">
-              Harvested
-            </span>
-          </div>
-          <p className="text-xs font-semibold text-primary-700 mt-0.5">
-            {tank.company_name || 'Unknown Farmer'}
-          </p>
-        </div>
-
-        <div className="text-right">
-          <span className="text-sm font-bold text-gray-900 font-mono">
-            {Number(tank.area_acres || tank.area || 0).toFixed(2)}
-          </span>
-          <span className="text-[10px] text-gray-500 block -mt-0.5">Acres</span>
-        </div>
-      </div>
-
-      {/* Card Body */}
-      <div className="p-4 space-y-3 text-xs flex-1">
-        {/* Farmer & Location details */}
-        <div className="space-y-1 text-gray-600">
-          {tank.farmer_phone && (
-            <div className="flex items-center gap-2">
-              <PhoneIcon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-              <a href={`tel:${tank.farmer_phone}`} className="hover:underline text-gray-800 font-mono">
-                {tank.farmer_phone}
-              </a>
-            </div>
-          )}
-          {(tank.village || tank.mandal || tank.district) && (
-            <div className="flex items-center gap-2">
-              <MapPinIcon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-              <span className="truncate">
-                {[tank.village, tank.mandal, tank.district].filter(Boolean).join(', ')}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Culture / Seed Stocking Specs */}
-        <div className="bg-gray-50 rounded-lg p-2.5 space-y-1.5 border border-gray-100">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-gray-500">Culture Type:</span>
-            <span className="font-semibold text-gray-900 truncate max-w-[170px]">
-              {tank.culture_type || 'Shrimp / Vannamei'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-gray-500">Seed Date:</span>
-            <span className="font-medium text-gray-800">
-              {tank.seed_date ? String(tank.seed_date).substring(0, 10) : '-'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-gray-500">Seed Quantity:</span>
-            <span className="font-medium text-gray-800">
-              {tank.stocking_quantity_lakhs ? `${tank.stocking_quantity_lakhs} Lakhs` : '-'}
-            </span>
-          </div>
-        </div>
-
-        {/* Harvest Performance Highlights */}
-        <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2.5 space-y-1.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
-            Harvest Performance
-          </p>
-          <div className="grid grid-cols-3 gap-2 text-center pt-0.5">
-            <div className="bg-white rounded p-1 shadow-2xs border border-amber-100">
-              <span className="text-[10px] text-gray-500 block">DOC</span>
-              <span className="font-bold text-gray-900 text-xs">
-                {finalH?.doc || (partials[0]?.doc) || tank.doc || '-'}
-              </span>
-            </div>
-            <div className="bg-white rounded p-1 shadow-2xs border border-amber-100">
-              <span className="text-[10px] text-gray-500 block">ABW</span>
-              <span className="font-bold text-gray-900 text-xs">
-                {finalH?.abw ? `${finalH.abw}g` : (partials[0]?.abw ? `${partials[0].abw}g` : '-')}
-              </span>
-            </div>
-            <div className="bg-white rounded p-1 shadow-2xs border border-amber-100">
-              <span className="text-[10px] text-gray-500 block">Biomass</span>
-              <span className="font-bold text-gray-900 text-xs truncate block">
-                {finalH?.total_biomass ? `${finalH.total_biomass}kg` : '-'}
-              </span>
-            </div>
-          </div>
-          {finalH?.date && (
-            <p className="text-[10px] text-amber-800 text-center pt-0.5">
-              Harvested on: <strong className="font-semibold">{finalH.date}</strong>
+            </h2>
+            <p className="text-xs text-gray-500 truncate">
+              {tank.company_name || '—'}
+              {tank.area_acres ? ` · ${Number(tank.area_acres).toFixed(2)} ac` : ''}
+              {tank.stocking_quantity_lakhs ? ` · ${tank.stocking_quantity_lakhs} L` : ''}
             </p>
-          )}
-        </div>
-      </div>
-
-      {/* Card Action Footer */}
-      <div className="p-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-2">
-        <Link
-          to={`/clients/${tank.client_id}`}
-          className="text-xs text-primary-600 hover:text-primary-800 font-medium hover:underline"
-        >
-          View Farmer Profile
-        </Link>
-
-        <button
-          onClick={onViewDetails}
-          className="btn-primary btn-sm py-1 px-3 text-xs flex items-center gap-1 shadow-2xs"
-        >
-          <span>View Full Details</span>
-          <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ----------------------------------------------------
-// FULL TANK DETAIL MODAL
-// ----------------------------------------------------
-function TankDetailModal({ tank, onClose }) {
-  const finalH = tank.harvest_info?.final_harvest || null;
-  const partials = Array.isArray(tank.harvest_info?.partial_harvests)
-    ? tank.harvest_info.partial_harvests
-    : [];
-  const visits = Array.isArray(tank.visits_history) ? tank.visits_history : [];
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-5 fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-scale-up">
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-amber-50/70 via-white to-gray-50">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center text-amber-700">
-              <ArchiveBoxArrowDownIcon className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold text-gray-900">
-                  {tank.tank_number || tank.pond_name || `Tank #${tank.id}`}
-                </h2>
-                <span className="badge badge-yellow text-xs font-semibold">🌾 Harvested Tank</span>
-              </div>
-              <p className="text-xs text-gray-600">
-                Farmer: <strong className="text-gray-900">{tank.company_name}</strong>
-                {tank.district && ` • ${tank.district}`}
-              </p>
-            </div>
           </div>
-
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 flex items-center justify-center transition-colors"
+            className="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center shrink-0"
+            aria-label="Close"
           >
             <XMarkIcon className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Modal Body (Scrollable) */}
-        <div className="p-6 overflow-y-auto space-y-6 text-sm flex-1">
-          {/* SECTION 1: FARMER & CONTACT DETAILS */}
-          <div className="card p-4 border-gray-200">
-            <div className="flex items-center gap-2 pb-3 mb-3 border-b border-gray-100 text-gray-900 font-semibold text-xs uppercase tracking-wider">
-              <BuildingOfficeIcon className="w-4 h-4 text-primary-600" />
-              <span>Farmer & Farm Details</span>
+        {/* Body */}
+        <div className="p-4 overflow-y-auto space-y-4 flex-1 text-xs">
+          {/* Combined Summary */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-100">
+              <span className="text-[10px] text-gray-500 block">Total Biomass</span>
+              <span className="text-sm font-bold font-mono text-gray-900">
+                {m.totalBiomass > 0 ? `${Math.round(m.totalBiomass).toLocaleString()} kg` : '—'}
+              </span>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-              <div>
-                <span className="text-gray-500 block">Farmer / Company</span>
-                <span className="font-semibold text-gray-900 text-sm">{tank.company_name || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Contact Person</span>
-                <span className="font-medium text-gray-900">{tank.contact_person || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Mobile Phone</span>
-                <span className="font-medium text-gray-900 font-mono">{tank.farmer_phone || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Assigned Technical Exec</span>
-                <span className="font-medium text-gray-900">{tank.salesperson_name || 'Unassigned'}</span>
-              </div>
-
-              <div className="sm:col-span-4 pt-2 border-t border-gray-50 text-gray-600 flex items-start gap-1.5">
-                <MapPinIcon className="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5" />
-                <span>
-                  {[tank.farmer_address, tank.village, tank.mandal, tank.city, tank.district, tank.state, tank.pincode]
-                    .filter(Boolean)
-                    .join(', ') || 'No address details provided'}
-                </span>
-              </div>
+            <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-100">
+              <span className="text-[10px] text-gray-500 block">Total Feed</span>
+              <span className="text-sm font-bold font-mono text-gray-900">
+                {m.totalFeed > 0 ? `${Math.round(m.totalFeed).toLocaleString()} kg` : '—'}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-100">
+              <span className="text-[10px] text-gray-500 block">FCR</span>
+              <span className="text-sm font-bold font-mono text-blue-700">
+                {m.fcr || '—'}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-gray-50 border border-gray-100">
+              <span className="text-[10px] text-gray-500 block">Survival</span>
+              <span className={`text-sm font-bold font-mono ${getSurvivalColor(m.survivalNum)}`}>
+                {Number.isFinite(m.survivalNum) ? `${m.survivalNum.toFixed(1)}%` : '—'}
+              </span>
             </div>
           </div>
 
-          {/* SECTION 2: TANK & CULTURE SPECIFICATIONS */}
-          <div className="card p-4 border-gray-200">
-            <div className="flex items-center gap-2 pb-3 mb-3 border-b border-gray-100 text-gray-900 font-semibold text-xs uppercase tracking-wider">
-              <BeakerIcon className="w-4 h-4 text-indigo-600" />
-              <span>Tank & Culture Specifications</span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-              <div>
-                <span className="text-gray-500 block">Water Area / Size</span>
-                <span className="font-bold text-gray-900 text-sm">
-                  {Number(tank.area_acres || tank.area || 0).toFixed(2)} Acres
-                </span>
+          {/* Final Harvest */}
+          {m.hasFinal && m.finalH && (
+            <div className="border border-gray-200 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-gray-900">Final Harvest</span>
+                {m.finalH.date && <span className="text-[11px] font-mono text-gray-500">{String(m.finalH.date).slice(0, 10)}</span>}
               </div>
-              <div>
-                <span className="text-gray-500 block">Culture Species</span>
-                <span className="font-medium text-gray-900">{tank.culture_type || 'Shrimp (Vannamei)'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Water Type</span>
-                <span className="font-medium text-gray-900">{tank.water_type || tank.water_source || 'Brackish Water'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Soil Type</span>
-                <span className="font-medium text-gray-900 capitalize">{tank.soil_type || 'Loam'}</span>
-              </div>
-
-              <div>
-                <span className="text-gray-500 block">Hatchery Name</span>
-                <span className="font-medium text-gray-900">{tank.hatchery_name || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Brooder</span>
-                <span className="font-medium text-gray-900">{tank.brooder || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Seed Stocking Date</span>
-                <span className="font-medium text-gray-900">
-                  {tank.seed_date ? String(tank.seed_date).substring(0, 10) : '-'}
-                </span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Seed Stock Quantity</span>
-                <span className="font-medium text-gray-900 font-mono">
-                  {tank.stocking_quantity_lakhs ? `${tank.stocking_quantity_lakhs} Lakhs` : '-'}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-gray-500 block">Feed Brand / Type</span>
-                <span className="font-medium text-gray-900">{tank.feed_type || '-'}</span>
-              </div>
-              <div>
-                <span className="text-gray-500 block">Salinity (Stocking)</span>
-                <span className="font-medium text-gray-900">{tank.salinity ? `${tank.salinity} ppt` : '-'}</span>
-              </div>
-              <div className="col-span-2">
-                <span className="text-gray-500 block">GPS Coordinates</span>
-                {tank.latitude && tank.longitude ? (
-                  <a
-                    href={`https://www.google.com/maps?q=${tank.latitude},${tank.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary-600 hover:underline flex items-center gap-1 font-mono text-xs"
-                  >
-                    <span>{Number(tank.latitude).toFixed(6)}, {Number(tank.longitude).toFixed(6)}</span>
-                    <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
-                  </a>
-                ) : (
-                  <span className="text-gray-400">-</span>
-                )}
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
+                <div className="p-1.5 bg-gray-50 rounded-lg"><span className="text-[10px] text-gray-400 block">DOC</span><strong className="font-mono">{m.finalH.doc || '—'}</strong></div>
+                <div className="p-1.5 bg-gray-50 rounded-lg"><span className="text-[10px] text-gray-400 block">Count</span><strong className="font-mono">{m.finalH.count || '—'}</strong></div>
+                <div className="p-1.5 bg-gray-50 rounded-lg"><span className="text-[10px] text-gray-400 block">ABW</span><strong className="font-mono">{m.finalH.abw ? `${m.finalH.abw} g` : '—'}</strong></div>
+                <div className="p-1.5 bg-gray-50 rounded-lg"><span className="text-[10px] text-gray-400 block">Biomass</span><strong className="font-mono">{m.finalBiomassNum > 0 ? `${Math.round(m.finalBiomassNum).toLocaleString()} kg` : '—'}</strong></div>
+                <div className="p-1.5 bg-gray-50 rounded-lg"><span className="text-[10px] text-gray-400 block">Feed</span><strong className="font-mono">{m.finalFeedNum > 0 ? `${Math.round(m.finalFeedNum).toLocaleString()} kg` : '—'}</strong></div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* SECTION 3: COMPLETE HARVEST PERFORMANCE & YIELD */}
-          <div className="card p-5 border-amber-300 bg-gradient-to-br from-amber-50/40 via-white to-amber-50/20">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-amber-200">
-              <div className="flex items-center gap-2">
-                <ScaleIcon className="w-5 h-5 text-amber-700" />
-                <h3 className="text-sm font-bold text-amber-950 uppercase tracking-wide">
-                  Harvest Yield & Performance Details
-                </h3>
+          {/* Partial Harvests */}
+          {m.partials.length > 0 && (
+            <div className="border border-gray-200 rounded-xl overflow-hidden">
+              <div className="px-3 py-2 bg-gray-50 border-b border-gray-100 font-semibold text-gray-900">
+                Partial Harvests ({m.partials.length})
               </div>
-              {finalH?.date && (
-                <span className="badge badge-yellow font-semibold text-xs">
-                  Harvest Date: {finalH.date}
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Final DOC</span>
-                <span className="text-lg font-bold text-gray-900">
-                  {finalH?.doc || tank.doc || '-'} <span className="text-xs font-normal text-gray-500">days</span>
-                </span>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Average Body Weight (ABW)</span>
-                <span className="text-lg font-bold text-gray-900">
-                  {finalH?.abw ? `${finalH.abw} g` : (tank.abw ? `${tank.abw} g` : '-')}
-                </span>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Total Biomass Harvested</span>
-                <span className="text-lg font-bold text-amber-800">
-                  {finalH?.total_biomass ? `${finalH.total_biomass} kg` : '-'}
-                </span>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Count (per kg)</span>
-                <span className="text-lg font-bold text-gray-900">
-                  {finalH?.count || '-'}
-                </span>
-              </div>
-
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Feed Conversion Ratio (FCR)</span>
-                <span className="text-lg font-bold text-gray-900">
-                  {finalH?.fcr || tank.fcr || '-'}
-                </span>
-              </div>
-              <div className="bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Survival Rate</span>
-                <span className="text-lg font-bold text-emerald-700">
-                  {finalH?.survival_rate ? `${finalH.survival_rate}%` : '-'}
-                </span>
-              </div>
-              <div className="sm:col-span-2 bg-white p-3 rounded-xl border border-amber-200 shadow-2xs">
-                <span className="text-gray-500 block text-[11px]">Harvest Remarks & Observations</span>
-                <span className="text-gray-800 text-xs mt-0.5 block">
-                  {finalH?.remarks || tank.remarks || 'No remarks recorded for this harvest.'}
-                </span>
-              </div>
-            </div>
-
-            {/* Partial Harvests Table (if present) */}
-            {partials.length > 0 && (
-              <div className="mt-5 pt-4 border-t border-amber-200">
-                <h4 className="text-xs font-bold text-gray-800 mb-2">Partial Harvests Logged</h4>
-                <div className="overflow-x-auto rounded-lg border border-gray-200">
-                  <table className="min-w-full divide-y divide-gray-200 text-xs">
-                    <thead className="bg-gray-50 font-semibold text-gray-700">
-                      <tr>
-                        <th className="px-3 py-2 text-left">Date</th>
-                        <th className="px-3 py-2 text-left">DOC</th>
-                        <th className="px-3 py-2 text-left">ABW</th>
-                        <th className="px-3 py-2 text-left">Count</th>
-                        <th className="px-3 py-2 text-left">Biomass (kg)</th>
-                        <th className="px-3 py-2 text-left">Survival %</th>
-                        <th className="px-3 py-2 text-left">Reason</th>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-[11px] divide-y divide-gray-100">
+                  <thead className="bg-white text-gray-500">
+                    <tr>
+                      <th className="px-3 py-1.5 text-left font-medium">#</th>
+                      <th className="px-3 py-1.5 text-left font-medium">Date</th>
+                      <th className="px-3 py-1.5 text-left font-medium">DOC</th>
+                      <th className="px-3 py-1.5 text-left font-medium">Count</th>
+                      <th className="px-3 py-1.5 text-left font-medium">Biomass</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {m.partials.map((p, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-1.5 text-gray-500">{p.harvest_no || idx + 1}</td>
+                        <td className="px-3 py-1.5 font-mono text-gray-700">{p.date ? String(p.date).slice(0, 10) : '—'}</td>
+                        <td className="px-3 py-1.5 font-mono text-gray-700">{p.doc || '—'}</td>
+                        <td className="px-3 py-1.5 font-mono text-gray-700">{p.count || '—'}</td>
+                        <td className="px-3 py-1.5 font-mono text-gray-900 font-medium">
+                          {p.harvested_biomass || p.harvested_quantity || p.biomass ? `${p.harvested_biomass || p.harvested_quantity || p.biomass} kg` : '—'}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 bg-white">
-                      {partials.map((p, idx) => (
-                        <tr key={idx} className="hover:bg-gray-50">
-                          <td className="px-3 py-2 font-medium text-gray-900">{p.date || '-'}</td>
-                          <td className="px-3 py-2">{p.doc || '-'}</td>
-                          <td className="px-3 py-2 font-mono">{p.abw ? `${p.abw}g` : '-'}</td>
-                          <td className="px-3 py-2 font-mono">{p.count || '-'}</td>
-                          <td className="px-3 py-2 font-bold text-gray-900">{p.harvested_biomass || '-'}</td>
-                          <td className="px-3 py-2">{p.survival_rate ? `${p.survival_rate}%` : '-'}</td>
-                          <td className="px-3 py-2 text-gray-500">{p.reason || '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )}
-          </div>
-
-          {/* SECTION 4: FIELD VISIT & WATER TEST HISTORY FOR THIS TANK */}
-          <div className="card p-4 border-gray-200">
-            <div className="flex items-center gap-2 pb-3 mb-3 border-b border-gray-100 text-gray-900 font-semibold text-xs uppercase tracking-wider">
-              <CalendarDaysIcon className="w-4 h-4 text-emerald-600" />
-              <span>Technical Field Visits & Water Quality Tests ({visits.length})</span>
             </div>
-
-            {visits.length === 0 ? (
-              <p className="text-xs text-gray-500 text-center py-4">
-                No individual visit records attached to this tank.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {visits.map((v) => {
-                  const wq = v.water_quality || {};
-                  const hasWq = Object.keys(wq).some((k) => wq[k]);
-                  return (
-                    <div key={v.id} className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-gray-900">
-                            Visit on {v.visit_date}
-                          </span>
-                          <span className="text-gray-500">• Met by {v.salesperson_name || 'Technical Executive'}</span>
-                        </div>
-                        <Link
-                          to={`/visits/${v.id}`}
-                          className="text-primary-600 hover:underline text-[11px] font-medium"
-                        >
-                          View Visit →
-                        </Link>
-                      </div>
-
-                      {v.meeting_highlights && (
-                        <p className="text-gray-700 italic text-[11px]">
-                          "{v.meeting_highlights}"
-                        </p>
-                      )}
-
-                      {/* Water quality preview if present */}
-                      {hasWq && (
-                        <div className="bg-white rounded-lg p-2 border border-gray-200 grid grid-cols-3 sm:grid-cols-6 gap-2 text-[11px]">
-                          {wq.ph && <div><span className="text-gray-400 block text-[9px]">pH</span><strong>{wq.ph}</strong></div>}
-                          {wq.salinity && <div><span className="text-gray-400 block text-[9px]">Salinity</span><strong>{wq.salinity} ppt</strong></div>}
-                          {wq.dissolved_oxygen && <div><span className="text-gray-400 block text-[9px]">DO</span><strong>{wq.dissolved_oxygen} ppm</strong></div>}
-                          {wq.alkalinity && <div><span className="text-gray-400 block text-[9px]">Alkalinity</span><strong>{wq.alkalinity} ppm</strong></div>}
-                          {wq.ammonia && <div><span className="text-gray-400 block text-[9px]">Ammonia</span><strong>{wq.ammonia} ppm</strong></div>}
-                          {wq.nitrite && <div><span className="text-gray-400 block text-[9px]">Nitrite</span><strong>{wq.nitrite} ppm</strong></div>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between">
-          <Link
-            to={`/clients/${tank.client_id}`}
-            className="btn-secondary btn-sm text-xs flex items-center gap-1.5"
-          >
-            <UserIcon className="w-3.5 h-3.5" />
-            <span>Open Farmer Profile</span>
-          </Link>
+        {/* Inline Start New Cycle Form */}
+        {canStartNewCycle && showNewCycleForm && (
+          <div className="px-4 py-3 bg-emerald-50 border-t border-emerald-200 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <ArrowPathIcon className="w-4 h-4 text-emerald-600" />
+                Start New Cycle
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNewCycleForm(false)}
+                className="text-xs text-gray-500 hover:text-gray-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">New Seed Date</label>
+                <input
+                  type="date"
+                  value={cycleSeedDate}
+                  onChange={(e) => setCycleSeedDate(e.target.value)}
+                  className="input text-xs py-1 bg-white w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">Seed Qty (Lakhs)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={cycleSeedQty}
+                  onChange={(e) => setCycleSeedQty(e.target.value)}
+                  placeholder="e.g. 2.50"
+                  className="input text-xs py-1 bg-white w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">Initial DOC</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={cycleDoc}
+                  onChange={(e) => setCycleDoc(e.target.value)}
+                  className="input text-xs py-1 bg-white font-mono w-full"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={startingCycle}
+                onClick={handleStartNewCycle}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold cursor-pointer transition"
+              >
+                <ArrowPathIcon className="w-3.5 h-3.5" />
+                {startingCycle ? 'Moving...' : 'Confirm New Cycle'}
+              </button>
+            </div>
+          </div>
+        )}
 
-          <button onClick={onClose} className="btn-primary btn-sm px-5 text-xs">
+        {/* Footer */}
+        <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <Link
+              to={`/clients/${tank.client_id}`}
+              className="btn-secondary btn-sm text-xs inline-flex items-center gap-1"
+            >
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>Farmer</span>
+            </Link>
+            {canStartNewCycle && !showNewCycleForm && (
+              <button
+                type="button"
+                onClick={() => setShowNewCycleForm(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold cursor-pointer transition"
+              >
+                <ArrowPathIcon className="w-3.5 h-3.5" />
+                <span>Start New Cycle</span>
+              </button>
+            )}
+          </div>
+          <button type="button" onClick={onClose} className="btn-primary btn-sm px-4 text-xs">
             Done
           </button>
         </div>

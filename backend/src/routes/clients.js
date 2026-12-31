@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const {
   listClients, lookupClients, createClient, getClient, updateClient, getClientProfile, exportClients, importClients,
-  listPonds, createPond, updatePond, deletePond, getMapLocations, listHarvestedTanks, listFcrTanks, exportFcrTanks, listDealers, listCountTanks, exportCountTanks, listSeedTanks, exportSeedTanks,
+  listPonds, createPond, updatePond, deletePond, startNewCycle, getMapLocations, listHarvestedTanks, listFcrTanks, exportFcrTanks, listDealers, listCountTanks, exportCountTanks, listSeedTanks, exportSeedTanks,
 } = require('../controllers/clientController');
 const { authenticate, authorize } = require('../middleware/auth');
 const multer = require('multer');
@@ -20,6 +20,7 @@ router.get('/count-tanks', authenticate, listCountTanks);
 router.get('/count-export', authenticate, exportCountTanks);
 router.get('/seed-tanks', authenticate, listSeedTanks);
 router.get('/seed-export', authenticate, exportSeedTanks);
+router.post('/tanks/:pondId/new-cycle', authenticate, authorize('super_admin', 'admin', 'sales_manager'), startNewCycle);
 router.post('/import', authenticate, authorize('super_admin', 'admin', 'sales_manager'), upload.single('file'), importClients);
 router.get('/', authenticate, listClients);
 router.post('/', authenticate, authorize(...noViewer), createClient);
