@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { clientApi, userApi } from '../../services/api';
-import { CLIENT_TYPES, SOIL_TYPES, POND_STATUSES } from '../../constants';
+import { CLIENT_TYPES, DEALER_NAMES, SOIL_TYPES, POND_STATUSES } from '../../constants';
 import toast from 'react-hot-toast';
 import Spinner from '../../components/common/Spinner';
 import Modal from '../../components/common/Modal';
@@ -23,6 +23,7 @@ export default function ClientForm() {
   const [mappingChoiceTarget, setMappingChoiceTarget] = useState(null); // null | { type: 'tank', index: number }
   const [targetExistingFarmer, setTargetExistingFarmer] = useState(null);
   const [lookupMatches, setLookupMatches] = useState([]);
+  const [dealerDropdownOpen, setDealerDropdownOpen] = useState(false);
 
   const { data: teamUsers } = useQuery({
     queryKey: ['team-users'],
@@ -504,14 +505,63 @@ export default function ClientForm() {
             </div>
 
             {/* Dealer Name */}
-            <div>
+            <div className="relative">
               <label className="label">Dealer Name</label>
               <input
                 {...register('dealer_name')}
                 type="text"
-                placeholder="e.g. Krishna Aqua Dealers"
-                className="input"
+                autoComplete="off"
+                placeholder="Select or search dealer name..."
+                onFocus={() => setDealerDropdownOpen(true)}
+                onChange={(e) => {
+                  setValue('dealer_name', e.target.value, { shouldDirty: true });
+                  setDealerDropdownOpen(true);
+                }}
+                onBlur={() => setTimeout(() => setDealerDropdownOpen(false), 150)}
+                className="input pr-8"
               />
+              <button
+                type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setDealerDropdownOpen((open) => !open);
+                }}
+                className="absolute right-2.5 top-[34px] text-gray-400 hover:text-gray-600 text-xs"
+                aria-label="Toggle dealer list"
+              >
+                ▾
+              </button>
+              {dealerDropdownOpen && (() => {
+                const q = String(watch('dealer_name') || '').trim().toLowerCase();
+                const filtered = q
+                  ? DEALER_NAMES.filter((d) => d.toLowerCase().includes(q))
+                  : DEALER_NAMES;
+                return (
+                  <div className="absolute z-30 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+                    {filtered.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-gray-500">No matching dealers</div>
+                    ) : (
+                      filtered.map((dealer) => (
+                        <button
+                          key={dealer}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setValue('dealer_name', dealer, { shouldDirty: true });
+                            setDealerDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer ${
+                            watch('dealer_name') === dealer ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-700'
+                          }`}
+                        >
+                          {dealer}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Status */}

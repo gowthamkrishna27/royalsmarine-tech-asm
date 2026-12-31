@@ -48,6 +48,59 @@ export const CLIENT_TYPES = [
   { value: 'new_prospect', label: 'New' },
 ];
 
+export const DEALER_NAMES = [
+  // East Godavari Dist.
+  'Mahalakshmi Aqua Market',
+  'Meridian Aqua',
+  'P V V BHASKARA VARMA',
+  'Sai Sirish Aqua Farms',
+  'Sai Sowjanya Aquatics',
+  'Sri Kodanda Rama Enterprises',
+  'Sri Siva Ganesh Enterprises, Mummidivaram',
+  'Sri VijayaLakshmi Agencies,Penuguduru',
+  'Thriveni Traders',
+  'Vadapalli Vasu Raju',
+  // Krishna Dist.
+  'Krishna Chaitanya Aqua, Kaikaluru',
+  'N K Aqua Life',
+  'Sri Vijaya Aqua Feeds and Needs, Kaikaluru',
+  // West Godavari Dist. - Akiveedu
+  'Deekshini Aqua Feeds and Needs',
+  'Kanaka Durga Aqua Feeds and Needs, Alapadu',
+  'Kanumuri Balarama Raju Garu, Ibhimavaram',
+  // West Godavari Dist. - Bhimavaram
+  'Haricharan Aqua',
+  'Karthikeya Agencies',
+  'Lalitha Aqua Feeds and Needs, Mekaladibba',
+  'Mahadeva Enterprises',
+  'Radha Krishna Varma, Kolamuru',
+  'Satya Sudha Aqua Feeds & Needs',
+  'Sri Ram Aqua Feeds and Needs, Pedapulleru',
+  'Trishul Biotech',
+  // West Godavari Dist. - Ganapavaram
+  'Bhanu Aqua Feeds, Amudalapalle',
+  'Satya Aqua Feeds And Needs, Pedanindrakolanu',
+  'Shankaram Aqua',
+  'Sri Vasista Aqua Traders',
+  // West Godavari Dist. - Kalidindi
+  'Lalitha devi aqua feeds needs,Doddanapudi',
+  'Maruthi Agencies',
+  'MSR Trading, Korukollu',
+  'Sri Lakshmi Narayana Aqua Enterprises',
+  'Varma Enterprises, Tadinada',
+  // West Godavari Dist. - Machilipatnam & Eluru
+  'National Aqua Feeds and Needs',
+  'Srinivasa Aqua Traders, Pedapadu',
+  // West Godavari Dist. - Malkipuram
+  'Alluru Vijaya Rama Raju Sakkinetipalli',
+  'Sree Aqua Feeds and Trading',
+  'Sri Lakshmi Sai Aqua Agencies, Malkipuram',
+  'Sri Lvs Aqua Feeds',
+  // West Godavari Dist. - Palakollu
+  'Gurukrupa Enterprises',
+  'VR Agencies',
+];
+
 export const VISIT_APPROVAL = {
   pending: { label: 'Pending', badge: 'badge-yellow' },
   approved: { label: 'Approved', badge: 'badge-green' },
