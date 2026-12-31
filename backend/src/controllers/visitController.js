@@ -348,8 +348,8 @@ const createVisit = async (req, res) => {
       );
       const activePondCount = Number(pondCountRows[0]?.cnt || 0);
       if (activePondCount === 0) {
-        if (meeting_type && meeting_type !== 'casual') {
-          return sendError(res, 'Farmers with 0 tanks can only log a Casual Visit.', 400);
+        if (meeting_type && !['conversion_purpose', 'casual'].includes(meeting_type)) {
+          return sendError(res, 'Farmers with 0 tanks can only log a Conversion Purpose visit.', 400);
         }
       } else if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
         return sendError(res, 'Selecting a tank is mandatory when logging a new visit', 400);

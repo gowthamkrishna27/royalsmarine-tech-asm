@@ -28,6 +28,7 @@ export const formatRole = (role) => ROLE_LABELS[role] || (role ? role.replace(/_
 
 export const MEETING_TYPES = [
   { value: 'casual', label: 'Casual Visit' },
+  { value: 'conversion_purpose', label: 'Conversion Purpose' },
   { value: 'water_quality', label: 'Water Quality' },
   { value: 'feeding_details', label: 'Feeding Details' },
   { value: 'medication_details', label: 'Medication & Treatments' },

@@ -339,8 +339,8 @@ export default function VisitForm() {
 
   useEffect(() => {
     if (!isEdit && isZeroTankFarmer) {
-      if (meetingType !== 'casual') {
-        setValue('meeting_type', 'casual');
+      if (meetingType !== 'conversion_purpose') {
+        setValue('meeting_type', 'conversion_purpose');
       }
       if (watchedTankNumber) setValue('tank_number', '');
       if (watchedTankId) setValue('tank_id', '');
@@ -929,7 +929,7 @@ export default function VisitForm() {
     }
     setLoading(true);
 
-    if (!isEdit && isZeroTankFarmer && meetingType !== 'casual') {
+    if (!isEdit && isZeroTankFarmer && meetingType !== 'conversion_purpose') {
       toast.error('Farmers with 0 tanks can only log a Conversion Purpose visit.');
       setLoading(false);
       return;
@@ -1151,7 +1151,11 @@ export default function VisitForm() {
                 <div className="w-full sm:w-80">
                   <label className="label text-[11px] mb-1">Meeting / Visit Type</label>
                   <select {...register('meeting_type')} className="input text-xs py-1">
-                    <option value="casual">{isZeroTankFarmer ? 'Conversion Purpose' : 'Casual Visit'}</option>
+                    {isZeroTankFarmer ? (
+                      <option value="conversion_purpose">Conversion Purpose</option>
+                    ) : (
+                      <option value="casual">Casual Visit</option>
+                    )}
                     {!isZeroTankFarmer && !isSelectedTankFinalHarvested && (
                       <>
                         <option value="water_quality">Water Quality</option>
