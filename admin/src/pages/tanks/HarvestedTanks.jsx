@@ -918,7 +918,6 @@ export default function HarvestedTanks() {
 // ----------------------------------------------------
 export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
   const { hasRole } = useAuth();
-  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager');
   const queryClient = useQueryClient();
   const [showNewCycleForm, setShowNewCycleForm] = useState(false);
   const [cycleSeedDate, setCycleSeedDate] = useState(new Date().toISOString().slice(0, 10));
@@ -926,6 +925,12 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
   const [cycleDoc, setCycleDoc] = useState('0');
   const [startingCycle, setStartingCycle] = useState(false);
 
+  const finalH = tank.harvest_info?.final_harvest || null;
+  const hasFinalData = Boolean(
+    finalH && Object.values(finalH).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
+  );
+  const isFinalHarvested = Boolean(tank.has_final_harvest || tank.status === 'harvested' || hasFinalData);
+  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager') && isFinalHarvested;
   const handleStartNewCycle = async () => {
     setStartingCycle(true);
     try {
@@ -950,10 +955,6 @@ export function TankDetailModal({ tank, activeFilter = 'all', onClose }) {
     }
   };
 
-  const finalH = tank.harvest_info?.final_harvest || null;
-  const hasFinalData = Boolean(
-    finalH && Object.values(finalH).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
-  );
   const partials = Array.isArray(tank.harvest_info?.partial_harvests)
     ? tank.harvest_info.partial_harvests
     : [];

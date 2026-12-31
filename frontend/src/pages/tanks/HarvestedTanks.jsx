@@ -273,7 +273,7 @@ export default function HarvestedTanks() {
                   >
                     Details
                   </button>
-                  {canStartNewCycle && (
+                  {canStartNewCycle && m.hasFinal && (
                     <button
                       type="button"
                       onClick={() => { setOpenNewCycleOnModal(true); setSelectedTank(tank); }}
@@ -303,15 +303,14 @@ export default function HarvestedTanks() {
 
 function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
   const { hasRole } = useAuth();
-  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager');
+  const m = getTankMetrics(tank);
+  const canStartNewCycle = hasRole('super_admin', 'admin', 'sales_manager') && m.hasFinal;
   const queryClient = useQueryClient();
   const [showNewCycleForm, setShowNewCycleForm] = useState(Boolean(initialShowNewCycle && canStartNewCycle));
   const [cycleSeedDate, setCycleSeedDate] = useState(new Date().toISOString().slice(0, 10));
   const [cycleSeedQty, setCycleSeedQty] = useState('');
   const [cycleDoc, setCycleDoc] = useState('0');
   const [startingCycle, setStartingCycle] = useState(false);
-
-  const m = getTankMetrics(tank);
 
   const handleStartNewCycle = async () => {
     setStartingCycle(true);

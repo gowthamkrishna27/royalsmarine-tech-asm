@@ -3635,6 +3635,33 @@ const startNewCycle = async (req, res) => {
     const pond = pondRows[0];
     if (!pond) return sendError(res, 'Tank not found', 404);
 
+    // Only allow moving to a new cycle if the tank has completed Final Harvest
+    let hasFinalHarvest = pond.status === 'harvested';
+    if (!hasFinalHarvest) {
+      const [fhRows] = await sequelize.query(
+        `SELECT created_at, harvest_details FROM visits
+         WHERE (tank_id = ? OR (client_id = ? AND tank_number = ?))
+           AND deleted_at IS NULL
+           AND harvest_details IS NOT NULL AND harvest_details != ''`,
+        { replacements: [pond.id, pond.client_id, pond.tank_number || pond.pond_name || ''] }
+      );
+      const cycleMs = pond.cycle_started_at ? new Date(pond.cycle_started_at).getTime() : null;
+      for (const fr of fhRows) {
+        if (cycleMs && fr.created_at && new Date(fr.created_at).getTime() < cycleMs) continue;
+        let hd = fr.harvest_details;
+        if (typeof hd === 'string') { try { hd = JSON.parse(hd); } catch (e) {} }
+        if (hd && typeof hd === 'object' && hd.final_harvest && typeof hd.final_harvest === 'object') {
+          if (Object.values(hd.final_harvest).some(val => val !== null && val !== undefined && String(val).trim() !== '')) {
+            hasFinalHarvest = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!hasFinalHarvest) {
+      return sendError(res, 'Only tanks that have completed Final Harvest can be moved to a new cycle.', 400);
+    }
+
     if (req.user.role === 'sales_manager') {
       const [allowed] = await sequelize.query(
         `SELECT p.id FROM ponds p
