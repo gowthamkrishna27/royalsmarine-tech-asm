@@ -904,6 +904,12 @@ export default function VisitForm() {
     }
     setLoading(true);
 
+    if (!isEdit && selectedTank && (selectedTank.has_final_harvest || selectedTank.status === 'harvested')) {
+      toast.error('This tank has already completed its Final Harvest. New visits cannot be logged on this tank.');
+      setLoading(false);
+      return;
+    }
+
     // Filter active partial harvests that actually have input entered
     const activePartialHarvests = partialHarvests.filter(ph => {
       return ph && (
@@ -1089,11 +1095,18 @@ export default function VisitForm() {
                             ? 'Select tank...'
                             : 'No tanks found for this farmer'}
                     </option>
-                    {selectedClient?.ponds?.map(p => (
-                      <option key={p.id} value={p.tank_number || p.pond_name}>
-                        {p.tank_number || p.pond_name}{p.area_acres ? ` (${p.area_acres} ac)` : ''}{p.location ? ` — ${p.location}` : ''}
-                      </option>
-                    ))}
+                    {selectedClient?.ponds?.map(p => {
+                      const isFinalHarvested = Boolean(p.has_final_harvest || p.status === 'harvested');
+                      return (
+                        <option
+                          key={p.id}
+                          value={p.tank_number || p.pond_name}
+                          disabled={!isEdit && isFinalHarvested}
+                        >
+                          {p.tank_number || p.pond_name}{p.area_acres ? ` (${p.area_acres} ac)` : ''}{p.location ? ` — ${p.location}` : ''}{isFinalHarvested ? ' (Final Harvested)' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                   {errors.tank_number && <p className="form-error">{errors.tank_number.message}</p>}
                 </div>

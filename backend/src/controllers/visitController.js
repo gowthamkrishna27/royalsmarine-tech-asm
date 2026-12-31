@@ -370,6 +370,52 @@ const createVisit = async (req, res) => {
         }
       }
     }
+    // Block logging new visits on tanks that have already completed their Final Harvest
+    if (tank_id || (client_id && tank_number)) {
+      let targetPondRows = [];
+      if (tank_id) {
+        [targetPondRows] = await sequelize.query(
+          'SELECT id, status, tank_number, pond_name FROM ponds WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+          { replacements: [tank_id] }
+        );
+      } else {
+        [targetPondRows] = await sequelize.query(
+          'SELECT id, status, tank_number, pond_name FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND (tank_number = ? OR pond_name = ?) AND deleted_at IS NULL LIMIT 1',
+          { replacements: [client_id, client_id, tank_number, tank_number] }
+        );
+      }
+      const targetPond = targetPondRows[0];
+      if (targetPond?.status === 'harvested') {
+        return sendError(res, 'This tank has already completed its Final Harvest. New visits cannot be logged on this tank.', 400);
+      }
+      const [finalHarvestVisits] = await sequelize.query(
+        `SELECT harvest_details FROM visits
+         WHERE (tank_id = ? OR (client_id = ? AND tank_number = ?))
+           AND deleted_at IS NULL
+           AND harvest_details IS NOT NULL AND harvest_details != ''`,
+        {
+          replacements: [
+            targetPond?.id || tank_id || 0,
+            client_id,
+            targetPond?.tank_number || tank_number || '',
+          ],
+        }
+      );
+      for (const fhRow of finalHarvestVisits) {
+        let hd = fhRow.harvest_details;
+        if (typeof hd === 'string') {
+          try { hd = JSON.parse(hd); } catch (e) {}
+        }
+        if (hd && typeof hd === 'object' && hd.final_harvest && typeof hd.final_harvest === 'object') {
+          const hasFinal = Object.values(hd.final_harvest).some(
+            val => val !== null && val !== undefined && String(val).trim() !== ''
+          );
+          if (hasFinal) {
+            return sendError(res, 'This tank has already completed its Final Harvest. New visits cannot be logged on this tank.', 400);
+          }
+        }
+      }
+    }
   } catch (err) {
     return sendError(res, err.message, 500);
   }
