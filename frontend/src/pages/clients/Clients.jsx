@@ -203,6 +203,8 @@ export default function Clients() {
             { value: 'active', label: 'Active' },
             { value: 'inactive', label: 'Inactive' },
             { value: 'forcely_closed', label: 'Forcely Closed' },
+            { value: 'new', label: 'New' },
+            { value: 'existing', label: 'Existing' },
           ]}
         />
       </FilterBar>

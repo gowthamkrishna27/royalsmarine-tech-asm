@@ -320,6 +320,8 @@ export default function Clients() {
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
             <option value="forcely_closed">Forcely Closed</option>
+            <option value="new">New</option>
+            <option value="existing">Existing</option>
           </select>
         </div>
       </div>

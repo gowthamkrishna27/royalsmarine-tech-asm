@@ -384,7 +384,16 @@ const buildClientWhere = (query, userId, role) => {
   if (query.city) { where += ' AND c.city = ?'; replacements.push(query.city); }
   if (query.state) { where += ' AND c.state = ?'; replacements.push(query.state); }
   if (query.client_type) { where += ' AND c.client_type = ?'; replacements.push(query.client_type); }
-  if (query.status) { where += ' AND c.status = ?'; replacements.push(query.status); }
+  if (query.status) {
+    if (query.status === 'new') {
+      where += " AND c.client_type = 'new_prospect'";
+    } else if (query.status === 'existing') {
+      where += " AND c.client_type = 'existing_client'";
+    } else {
+      where += ' AND c.status = ?';
+      replacements.push(query.status);
+    }
+  }
   if (query.search) {
     where += ` AND (
       c.company_name LIKE ? OR c.mobile LIKE ? OR c.email LIKE ? OR c.contact_person LIKE ?
