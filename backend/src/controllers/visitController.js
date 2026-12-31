@@ -339,11 +339,25 @@ const createVisit = async (req, res) => {
     tank_id, tank_number, water_quality, feeding_details, medication_details, harvest_details, disease_details, sampling_details,
   } = req.body;
 
-  if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
-    return sendError(res, 'Selecting a tank is mandatory when logging a new visit', 400);
-  }
-
   try {
+    // Check tank count for the farmer: 0-tank farmers can only log casual visits (without a tank)
+    if (client_id) {
+      const [pondCountRows] = await sequelize.query(
+        'SELECT COUNT(*) AS cnt FROM ponds WHERE (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL',
+        { replacements: [client_id, client_id] }
+      );
+      const activePondCount = Number(pondCountRows[0]?.cnt || 0);
+      if (activePondCount === 0) {
+        if (meeting_type && meeting_type !== 'casual') {
+          return sendError(res, 'Farmers with 0 tanks can only log a Casual Visit.', 400);
+        }
+      } else if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
+        return sendError(res, 'Selecting a tank is mandatory when logging a new visit', 400);
+      }
+    } else if (!tank_id && (!tank_number || String(tank_number).trim() === '')) {
+      return sendError(res, 'Selecting a tank is mandatory when logging a new visit', 400);
+    }
+
     if (req.user.role === 'sales_executive') {
       const [c] = await sequelize.query(
         'SELECT id, assigned_salesperson_id, created_by FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',

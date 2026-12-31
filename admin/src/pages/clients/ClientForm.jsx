@@ -245,10 +245,12 @@ export default function ClientForm() {
 
     setLoading(true);
     const dealerName = data.dealer_name?.trim() || '';
+    const effectiveTankCount = tanks.length > 0 ? tanks.length : (Number(data.number_of_tanks) || 0);
     const payload = {
       ...data,
       dealer_name: dealerName,
-      number_of_tanks: tanks.length > 0 ? tanks.length : (Number(data.number_of_tanks) || 0),
+      number_of_tanks: effectiveTankCount,
+      client_type: effectiveTankCount > 0 ? 'existing_client' : 'new_prospect',
       ponds: tanks.map(t => ({
         ...t,
         dealer_name: dealerName,
@@ -516,16 +518,6 @@ export default function ClientForm() {
                 placeholder="e.g. Krishna Aqua Dealers"
                 className="input"
               />
-            </div>
-
-            {/* Farmer Type */}
-            <div>
-              <label className="label">Farmer Type</label>
-              <select {...register('client_type')} className="input">
-                {CLIENT_TYPES.map(t => (
-                  <option key={t.value} value={t.value}>{t.label}</option>
-                ))}
-              </select>
             </div>
 
             {/* Status */}

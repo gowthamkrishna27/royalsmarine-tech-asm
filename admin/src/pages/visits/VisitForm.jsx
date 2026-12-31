@@ -331,6 +331,23 @@ export default function VisitForm() {
   const watchedTankNumber = watch('tank_number');
   const watchedTankId = watch('tank_id');
 
+  const isZeroTankFarmer = Boolean(
+    clientId &&
+    !tanksLoading &&
+    selectedClient &&
+    (!selectedClient.ponds || selectedClient.ponds.length === 0)
+  );
+
+  useEffect(() => {
+    if (!isEdit && isZeroTankFarmer) {
+      if (meetingType !== 'casual') {
+        setValue('meeting_type', 'casual');
+      }
+      if (watchedTankNumber) setValue('tank_number', '');
+      if (watchedTankId) setValue('tank_id', '');
+    }
+  }, [isEdit, isZeroTankFarmer, meetingType, watchedTankNumber, watchedTankId, setValue]);
+
   // Sync previous partial harvests & tank details when selectedClient or tank changes
   useEffect(() => {
     if (!selectedClient?.ponds?.length) return;
@@ -727,6 +744,12 @@ export default function VisitForm() {
   const onSubmit = async (data) => {
     setLoading(true);
 
+    if (!isEdit && isZeroTankFarmer && meetingType !== 'casual') {
+      toast.error('Farmers with 0 tanks can only log a Casual Visit.');
+      setLoading(false);
+      return;
+    }
+
     // Filter active partial harvests that actually have input entered
     const activePartialHarvests = partialHarvests.filter(ph => {
       return ph && (
@@ -929,12 +952,16 @@ export default function VisitForm() {
                 {errors.client_id && <p className="form-error">{errors.client_id.message}</p>}
               </div>
               <div>
-                <label className="label text-[11px] mb-1">Tank / Pond <span className="text-red-500">*</span></label>
+                <label className="label text-[11px] mb-1">
+                  Tank / Pond {!isZeroTankFarmer && <span className="text-red-500">*</span>}
+                </label>
                 <select
-                  {...register('tank_number', { required: 'Tank / Pond selection is required' })}
+                  {...register('tank_number', {
+                    required: (!isEdit && isZeroTankFarmer) ? false : 'Tank / Pond selection is required',
+                  })}
                   value={tankNumber ? String(tankNumber) : ''}
                   onChange={(e) => handleTankSelection(e.target.value)}
-                  disabled={!clientId}
+                  disabled={!clientId || (!isEdit && isZeroTankFarmer)}
                   className={`input text-xs py-1 ${errors.tank_number ? 'input-error' : ''}`}
                 >
                   <option value="">
@@ -967,15 +994,22 @@ export default function VisitForm() {
                 <label className="label text-[11px] mb-1">Meeting / Visit Type</label>
                 <select {...register('meeting_type')} className="input text-xs py-1">
                   <option value="casual">Casual Visit</option>
-                  <option value="water_quality">Water Quality</option>
-                  <option value="feeding_details">Feeding Details</option>
-                  <option value="medication_details">Medication & Treatments</option>
-                  <option value="disease">Disease</option>
-                  <option value="partial_harvest">Partial Harvest</option>
-                  <option value="final_harvest">Final Harvest</option>
-                  <option value="harvest_details">Harvest Details</option>
-                  <option value="sampling_data">Sampling Data</option>
+                  {!isZeroTankFarmer && (
+                    <>
+                      <option value="water_quality">Water Quality</option>
+                      <option value="feeding_details">Feeding Details</option>
+                      <option value="medication_details">Medication & Treatments</option>
+                      <option value="disease">Disease</option>
+                      <option value="partial_harvest">Partial Harvest</option>
+                      <option value="final_harvest">Final Harvest</option>
+                      <option value="harvest_details">Harvest Details</option>
+                      <option value="sampling_data">Sampling Data</option>
+                    </>
+                  )}
                 </select>
+                {isZeroTankFarmer && (
+                  <p className="text-[10px] text-amber-700 mt-1">Only Casual Visit is available for farmers with 0 tanks.</p>
+                )}
               </div>
 
               {/* Automatic GPS Indicator */}

@@ -44,12 +44,7 @@ export const MEETING_TYPES = [
 
 export const CLIENT_TYPES = [
   { value: 'existing_client', label: 'Existing Farmer' },
-  { value: 'new_prospect', label: 'New Prospect' },
-  { value: 'retailer', label: 'Retailer' },
-  { value: 'corporate', label: 'Corporate' },
-  { value: 'distributor', label: 'Distributor' },
-  { value: 'government', label: 'Government' },
-  { value: 'other', label: 'Other' },
+  { value: 'new_prospect', label: 'New' },
 ];
 
 export const VISIT_APPROVAL = {

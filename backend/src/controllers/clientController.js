@@ -695,6 +695,10 @@ const createClient = async (req, res) => {
     }
 
     const cCols = await getClientCols();
+    const effectiveTankCount = Array.isArray(ponds) && ponds.length > 0
+      ? ponds.length
+      : (number_of_tanks ? parseInt(number_of_tanks, 10) : 0);
+    const resolvedClientType = effectiveTankCount >= 1 ? 'existing_client' : 'new_prospect';
     const insertCols = [
       'uuid', 'company_name', 'contact_person', 'designation', 'mobile', 'alternate_mobile', 'email',
       'address', 'city', 'state', 'pincode', 'latitude', 'longitude', 'gps_address',
@@ -708,9 +712,9 @@ const createClient = async (req, res) => {
       latitude || null, longitude || null, gps_address || null,
       area || null, village || null,
       farm_extent_acres ? parseFloat(farm_extent_acres) : null,
-      number_of_tanks ? parseInt(number_of_tanks, 10) : (ponds?.length || 0),
+      effectiveTankCount,
       water_source || 'bore',
-      industry_type || null, client_type || 'new_prospect',
+      industry_type || null, resolvedClientType,
       salespersonId, managerId,
       notes || null, req.user.id,
     ];
@@ -1116,7 +1120,14 @@ const updateClient = async (req, res) => {
       number_of_tanks !== undefined ? (Number.isFinite(parseInt(number_of_tanks, 10)) ? parseInt(number_of_tanks, 10) : (ponds?.length || 0)) : (cur.number_of_tanks ?? 0),
       water_source !== undefined ? (water_source || 'bore') : (cur.water_source || 'bore'),
       industry_type !== undefined ? (industry_type || null) : (cur.industry_type ?? null),
-      client_type !== undefined ? client_type : cur.client_type,
+      (() => {
+        const nextTankCount = Array.isArray(ponds)
+          ? ponds.length
+          : (number_of_tanks !== undefined && Number.isFinite(parseInt(number_of_tanks, 10))
+            ? parseInt(number_of_tanks, 10)
+            : (Number(cur.number_of_tanks) || 0));
+        return nextTankCount >= 1 ? 'existing_client' : 'new_prospect';
+      })(),
       salespersonId,
       managerId,
       status !== undefined ? (status || 'active') : (cur.status || 'active'),
