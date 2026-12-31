@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../context/AuthContext';
 import { clientApi, visitApi } from '../../services/api';
@@ -9,7 +9,7 @@ import Modal from '../../components/common/Modal';
 import Pagination from '../../components/common/Pagination';
 import { useViewportPageSize } from '../../hooks/useViewportPageSize';
 import { CLIENT_TYPES } from '../../constants';
-import { PhoneIcon, EnvelopeIcon, MapPinIcon, PencilIcon, NoSymbolIcon } from '@heroicons/react/24/outline';
+import { PhoneIcon, EnvelopeIcon, MapPinIcon, PencilIcon, NoSymbolIcon, TrashIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 
 const CLIENT_TYPE_COLOR = { existing_client: 'green', new_prospect: 'blue', retailer: 'orange', corporate: 'purple', distributor: 'indigo', government: 'yellow', other: 'gray' };
@@ -26,9 +26,11 @@ function InfoRow({ label, value }) {
 
 export default function ClientDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const { user } = useAuth();
   const isExec = user?.role === 'sales_executive';
+  const isAdmin = ['super_admin', 'admin'].includes(user?.role);
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ['client-profile', id],
@@ -49,6 +51,31 @@ export default function ClientDetail() {
   useEffect(() => {
     setTankPage(1);
   }, [tankLimit, id]);
+
+  const deleteFarmer = useMutation({
+    mutationFn: () => clientApi.delete(id),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['clients'] }),
+        qc.invalidateQueries({ queryKey: ['clients-list'] }),
+        qc.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['seed-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['visits'] }),
+      ]);
+      toast.success('Farmer profile deleted successfully');
+      navigate('/clients');
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'Failed to delete farmer profile');
+    },
+  });
+
+  const handleDeleteFarmer = () => {
+    const name = profile?.company_name || 'this farmer';
+    if (!window.confirm(`Are you sure you want to delete "${name}"? This will also remove their tanks and visits.`)) return;
+    deleteFarmer.mutate();
+  };
 
   const closeFarmer = useMutation({
     mutationFn: (reason) => clientApi.update(id, { status: 'forcely_closed', close_reason: reason }),
@@ -154,6 +181,16 @@ export default function ClientDetail() {
           <Link to={`/clients/${id}/edit`} className="btn-secondary btn-sm">
             <PencilIcon className="w-4 h-4" /> Edit Farmer
           </Link>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleDeleteFarmer}
+              disabled={deleteFarmer.isPending}
+              className="btn-secondary btn-sm text-red-600 border-red-200 hover:bg-red-50"
+            >
+              <TrashIcon className="w-4 h-4" /> {deleteFarmer.isPending ? 'Deleting...' : 'Delete Farmer'}
+            </button>
+          )}
         </div>
       </div>
 

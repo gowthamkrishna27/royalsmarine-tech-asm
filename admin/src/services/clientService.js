@@ -8,6 +8,7 @@ export const clientService = {
   profile: (id) => api.get(`/clients/${id}/profile`),
   create: (data) => api.post('/clients', data),
   update: (id, data) => api.put(`/clients/${id}`, data),
+  delete: (id) => api.delete(`/clients/${id}`),
   export: (params) => api.get('/clients/export', { params, responseType: 'blob' }),
   import: (formData) => api.post('/clients/import', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   listPonds: (clientId) => api.get(`/clients/${clientId}/ponds`),

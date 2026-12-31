@@ -3752,7 +3752,46 @@ const startNewCycle = async (req, res) => {
   }
 };
 
+const deleteClient = async (req, res) => {
+  if (!['super_admin', 'admin'].includes(req.user.role)) {
+    return sendError(res, 'Only admins can delete a farmer profile.', 403);
+  }
+  const clientId = req.params.id;
+  const t = await sequelize.transaction();
+  try {
+    const [existingRows] = await sequelize.query(
+      'SELECT id, company_name FROM clients WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      { replacements: [clientId], transaction: t }
+    );
+    if (!existingRows[0]) {
+      await t.rollback();
+      return sendError(res, 'Farmer not found', 404);
+    }
+
+    await sequelize.query(
+      'UPDATE clients SET deleted_at = NOW(), updated_at = NOW() WHERE id = ? AND deleted_at IS NULL',
+      { replacements: [clientId], transaction: t }
+    );
+    await sequelize.query(
+      'UPDATE ponds SET deleted_at = NOW(), updated_at = NOW() WHERE (client_id = ? OR farmer_id = ?) AND deleted_at IS NULL',
+      { replacements: [clientId, clientId], transaction: t }
+    );
+    await sequelize.query(
+      'UPDATE visits SET deleted_at = NOW(), updated_at = NOW() WHERE client_id = ? AND deleted_at IS NULL',
+      { replacements: [clientId], transaction: t }
+    );
+
+    await t.commit();
+    return sendSuccess(res, 'Farmer profile deleted successfully');
+  } catch (err) {
+    await t.rollback();
+    console.error('deleteClient error:', err);
+    return sendError(res, err.message, 500);
+  }
+};
+
 module.exports = {
+  deleteClient,
   startNewCycle,
   listDealers,
   listCountTanks,

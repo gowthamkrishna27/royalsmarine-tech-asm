@@ -16,9 +16,11 @@ export default function ClientForm() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { user } = useAuth();
+  const isAdmin = ['super_admin', 'admin'].includes(user?.role);
   const canAssignTanks = ['super_admin', 'admin', 'backend_ops'].includes(user?.role);
   const isEdit = Boolean(id);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [mapTarget, setMapTarget] = useState(null); // null | { type: 'farm' } | { type: 'tank', index: number, mode?: 'pin'|'walk' }
   const [mappingChoiceTarget, setMappingChoiceTarget] = useState(null); // null | { type: 'tank', index: number }
   const [targetExistingFarmer, setTargetExistingFarmer] = useState(null);
@@ -349,6 +351,29 @@ export default function ClientForm() {
       }
       return prev;
     });
+  };
+
+  const handleDeleteFarmer = async () => {
+    const name = existing?.company_name || 'this farmer';
+    if (!window.confirm(`Are you sure you want to delete "${name}"? This will also remove their tanks and visits.`)) return;
+    setDeleting(true);
+    try {
+      await clientApi.delete(id);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['clients'] }),
+        qc.invalidateQueries({ queryKey: ['clients-list'] }),
+        qc.invalidateQueries({ queryKey: ['harvested-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['fcr-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['seed-tanks'] }),
+        qc.invalidateQueries({ queryKey: ['visits'] }),
+      ]);
+      toast.success('Farmer profile deleted successfully');
+      navigate('/clients');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete farmer profile');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -845,13 +870,28 @@ export default function ClientForm() {
         )}
 
         {/* Action Buttons */}
-        <div className="flex gap-3 justify-end sm:pr-20 pb-8 sm:pb-12">
-          <button type="button" onClick={() => navigate(-1)} className="btn-secondary">
-            Cancel
-          </button>
-          <button type="submit" disabled={loading} className="btn-primary">
-            {loading ? <><Spinner size="sm" /> Saving...</> : isEdit ? 'Update Farmer' : targetExistingFarmer ? 'Add Tank to Farmer' : 'Create Farmer'}
-          </button>
+        <div className="flex flex-wrap gap-3 justify-between items-center sm:pr-20 pb-8 sm:pb-12">
+          <div>
+            {isEdit && isAdmin && (
+              <button
+                type="button"
+                onClick={handleDeleteFarmer}
+                disabled={deleting || loading}
+                className="btn-secondary text-red-600 border-red-200 hover:bg-red-50 inline-flex items-center gap-1.5"
+              >
+                <TrashIcon className="w-4 h-4" />
+                {deleting ? 'Deleting...' : 'Delete Farmer'}
+              </button>
+            )}
+          </div>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => navigate(-1)} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={loading || deleting} className="btn-primary">
+              {loading ? <><Spinner size="sm" /> Saving...</> : isEdit ? 'Update Farmer' : targetExistingFarmer ? 'Add Tank to Farmer' : 'Create Farmer'}
+            </button>
+          </div>
         </div>
       </form>
 

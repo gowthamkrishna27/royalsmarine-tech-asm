@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const {
-  listClients, lookupClients, createClient, getClient, updateClient, getClientProfile, exportClients, importClients,
+  listClients, lookupClients, createClient, getClient, updateClient, deleteClient, getClientProfile, exportClients, importClients,
   listPonds, createPond, updatePond, deletePond, startNewCycle, getMapLocations, listHarvestedTanks, listFcrTanks, exportFcrTanks, listDealers, listCountTanks, exportCountTanks, listSeedTanks, exportSeedTanks,
 } = require('../controllers/clientController');
 const { authenticate, authorize } = require('../middleware/auth');
@@ -27,6 +27,7 @@ router.post('/', authenticate, authorize(...noViewer), createClient);
 router.get('/:id', authenticate, getClient);
 router.get('/:id/profile', authenticate, getClientProfile);
 router.put('/:id', authenticate, authorize(...noViewer), updateClient);
+router.delete('/:id', authenticate, authorize('super_admin', 'admin'), deleteClient);
 
 // Pond routes
 router.get('/:id/ponds', authenticate, listPonds);
