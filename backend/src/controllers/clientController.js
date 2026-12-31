@@ -386,9 +386,9 @@ const buildClientWhere = (query, userId, role) => {
   if (query.client_type) { where += ' AND c.client_type = ?'; replacements.push(query.client_type); }
   if (query.status) {
     if (query.status === 'new') {
-      where += " AND c.client_type = 'new_prospect'";
+      where += ' AND NOT EXISTS (SELECT 1 FROM ponds pt WHERE (pt.client_id = c.id OR pt.farmer_id = c.id) AND pt.deleted_at IS NULL)';
     } else if (query.status === 'existing') {
-      where += " AND c.client_type = 'existing_client'";
+      where += ' AND EXISTS (SELECT 1 FROM ponds pt WHERE (pt.client_id = c.id OR pt.farmer_id = c.id) AND pt.deleted_at IS NULL)';
     } else {
       where += ' AND c.status = ?';
       replacements.push(query.status);
