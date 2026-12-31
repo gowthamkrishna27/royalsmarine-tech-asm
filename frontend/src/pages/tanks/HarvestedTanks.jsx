@@ -310,6 +310,7 @@ function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
   const [cycleSeedDate, setCycleSeedDate] = useState(new Date().toISOString().slice(0, 10));
   const [cycleSeedQty, setCycleSeedQty] = useState('');
   const [cycleDoc, setCycleDoc] = useState('0');
+  const [cycleHatcheryName, setCycleHatcheryName] = useState('');
   const [startingCycle, setStartingCycle] = useState(false);
 
   const handleStartNewCycle = async () => {
@@ -319,6 +320,7 @@ function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
         seed_date: cycleSeedDate || undefined,
         stocking_quantity_lakhs: cycleSeedQty !== '' ? cycleSeedQty : undefined,
         doc: cycleDoc !== '' ? cycleDoc : 0,
+        hatchery_name: cycleHatcheryName.trim() || undefined,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['harvested-tanks'] }),
@@ -465,7 +467,7 @@ function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
                 Cancel
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               <div>
                 <label className="text-[10px] font-medium text-gray-600 block mb-0.5">New Seed Date</label>
                 <input
@@ -495,6 +497,16 @@ function TankDetailModal({ tank, initialShowNewCycle = false, onClose }) {
                   value={cycleDoc}
                   onChange={(e) => setCycleDoc(e.target.value)}
                   className="input text-xs py-1 bg-white font-mono w-full"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-medium text-gray-600 block mb-0.5">Hatchery Name</label>
+                <input
+                  type="text"
+                  value={cycleHatcheryName}
+                  onChange={(e) => setCycleHatcheryName(e.target.value)}
+                  placeholder="Enter hatchery name"
+                  className="input text-xs py-1 bg-white w-full"
                 />
               </div>
             </div>

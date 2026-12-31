@@ -3624,7 +3624,7 @@ const startNewCycle = async (req, res) => {
     return sendError(res, 'Only Admin and ASM can move a harvested tank to a new cycle.', 403);
   }
   const pondId = req.params.pondId;
-  const { seed_date, stocking_quantity_lakhs, doc } = req.body || {};
+  const { seed_date, stocking_quantity_lakhs, doc, hatchery_name } = req.body || {};
 
   try {
     await ensurePondCycleCol();
@@ -3690,19 +3690,23 @@ const startNewCycle = async (req, res) => {
     const nextStockQty = rawQty !== null && Number.isFinite(rawQty) ? rawQty : null;
     const rawDoc = doc !== undefined && doc !== null && String(doc).trim() !== '' ? parseInt(doc, 10) : 0;
     const nextDoc = Number.isFinite(rawDoc) ? Math.max(0, rawDoc) : 0;
+    const nextHatcheryName = (hatchery_name !== undefined && hatchery_name !== null && String(hatchery_name).trim() !== '')
+      ? String(hatchery_name).trim()
+      : null;
 
     const pondCols = await getPondDocCols();
     const setParts = [
       "status = 'active'",
       'seed_date = ?',
       'stocking_quantity_lakhs = ?',
+      'hatchery_name = ?',
       'fcr = NULL',
       'abw = NULL',
       'total_biomass = NULL',
       'cycle_started_at = NOW()',
       'updated_at = NOW()',
     ];
-    const replacements = [nextSeedDate, nextStockQty];
+    const replacements = [nextSeedDate, nextStockQty, nextHatcheryName];
     if (pondCols.hasDoc) {
       setParts.push('doc = ?');
       replacements.push(nextDoc);
