@@ -48,13 +48,12 @@ export default function SeedTracker() {
   });
 
   const { data = {}, isLoading, error, refetch } = useQuery({
-    queryKey: ['seed-tanks-data', search],
+    queryKey: ['seed-tanks-data'],
     queryFn: () =>
       clientService
-        .getSeedTanks({
-          search: search || undefined,
-        })
+        .getSeedTanks()
         .then((r) => r.data.data || {}),
+    placeholderData: (prev) => prev,
   });
 
   const allTanks = useMemo(() => data.tanks || [], [data.tanks]);
@@ -71,6 +70,13 @@ export default function SeedTracker() {
 
   const filteredTanks = useMemo(() => {
     let list = allTanks;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter((t) =>
+        [t.company_name, t.contact_person, t.tank_number, t.pond_name, t.farmer_phone, t.village, t.district, t.region]
+          .some((field) => field && String(field).toLowerCase().includes(q))
+      );
+    }
     if (regionFilter) {
       const rLower = regionFilter.trim().toLowerCase();
       list = list.filter((t) => (t.region || '').toLowerCase() === rLower);
@@ -88,7 +94,7 @@ export default function SeedTracker() {
       }
     }
     return list;
-  }, [allTanks, regionFilter, statusFilter]);
+  }, [allTanks, search, regionFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
