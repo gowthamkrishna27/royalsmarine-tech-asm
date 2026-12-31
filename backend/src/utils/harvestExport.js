@@ -18,6 +18,7 @@ const BASE_HEADERS = [
   'Water Source',
   'Salinity',
   'Pond No.',
+  'Cycle',
   'Pond Area (Acres)',
   'Date of Stocking',
   'No. of Seed Stocked (Laksh)',
@@ -104,32 +105,45 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
     { replacements }
   );
 
-  // Group visits by unique pond/tank per client so ALL partial harvests + final harvest sit on one row
-  const pondMap = new Map();
+  // Group visits by unique pond/tank per client, then split chronologically into cycles
+  // (each Final Harvest closes the current cycle; subsequent harvest visits start Cycle 2, etc.)
+  const pondVisitsMap = new Map();
   for (const r of rows) {
     const pondKey = `${r.client_id}_${r.pond_id || r.tank_number || r.visit_id}`;
-    if (!pondMap.has(pondKey)) {
-      pondMap.set(pondKey, { rep: r, visits: [], partialHarvests: [], finalHarvest: null });
+    if (!pondVisitsMap.has(pondKey)) {
+      pondVisitsMap.set(pondKey, []);
     }
-    const entry = pondMap.get(pondKey);
-    entry.visits.push(r);
-    // Keep latest rep for pond metadata
-    entry.rep = r;
+    pondVisitsMap.get(pondKey).push(r);
   }
 
+  const cycleEntries = [];
   let maxPartials = 1;
-  for (const [, entry] of pondMap.entries()) {
-    for (const v of entry.visits) {
+
+  for (const [, pondVisits] of pondVisitsMap.entries()) {
+    let cycleNo = 1;
+    let current = { rep: pondVisits[0], cycleNo, visits: [], partialHarvests: [], finalHarvest: null };
+
+    for (const v of pondVisits) {
       const hd = safeParseJson(v.harvest_details);
       const fd = safeParseJson(v.feeding_details);
       if (!hd || typeof hd !== 'object') continue;
+
+      // If previous cycle already completed Final Harvest, start a new cycle for this visit
+      if (current.finalHarvest) {
+        cycleEntries.push(current);
+        cycleNo += 1;
+        current = { rep: v, cycleNo, visits: [], partialHarvests: [], finalHarvest: null };
+      }
+
+      current.visits.push(v);
+      current.rep = v;
 
       if (hd.final_harvest && typeof hd.final_harvest === 'object') {
         const hasFinal = Object.values(hd.final_harvest).some(
           (val) => val !== null && val !== undefined && String(val).trim() !== ''
         );
         if (hasFinal) {
-          entry.finalHarvest = {
+          current.finalHarvest = {
             ...hd.final_harvest,
             date: hd.final_harvest.date || v.visit_date,
             visit_id: v.id || v.visit_id,
@@ -148,7 +162,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
           (val) => val !== null && val !== undefined && String(val).trim() !== ''
         );
         if (!hasPData) continue;
-        entry.partialHarvests.push({
+        current.partialHarvests.push({
           ...p,
           date: p.date || v.visit_date,
           visit_id: v.visit_id,
@@ -157,7 +171,13 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       }
     }
 
-    // Sort partial harvests chronologically
+    if (current.partialHarvests.length > 0 || current.finalHarvest) {
+      cycleEntries.push(current);
+    }
+  }
+
+  for (const entry of cycleEntries) {
+    // Sort partial harvests chronologically within each cycle
     entry.partialHarvests.sort((a, b) => {
       const da = toExcelDate(a.date)?.getTime() || 0;
       const db = toExcelDate(b.date)?.getTime() || 0;
@@ -172,11 +192,11 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
   // Build dynamic header list & column index sets
   const headers = [...BASE_HEADERS];
-  const greenHeaderCols = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  const greenHeaderCols = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
   const darkGreenHeaderCols = new Set();
-  const yellowCols = new Set([14]);
-  const dateCols = new Set([12]);
-  const intCols = new Set([14]);
+  const yellowCols = new Set([15]);
+  const dateCols = new Set([13]);
+  const intCols = new Set([15]);
   const decimal2Cols = new Set();
 
   const partialGroupStarts = [];
@@ -248,12 +268,12 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
   const totalCols = headers.length;
   const ws = wb.addWorksheet('Harvest Data');
 
-  // Row 1 & Row 2: Merged title banner M1:<TotalEnd>2
+  // Row 1 & Row 2: Merged title banner N1:<TotalEnd>2
   ws.addRow(new Array(totalCols).fill(''));
   ws.addRow(new Array(totalCols).fill(''));
   const titleEndCol = totalStartCol + 4;
-  ws.mergeCells(`M1:${colToLetter(titleEndCol)}2`);
-  const titleCell = ws.getCell('M1');
+  ws.mergeCells(`N1:${colToLetter(titleEndCol)}2`);
+  const titleCell = ws.getCell('N1');
   titleCell.value = 'Harvesting Data Sheet';
   titleCell.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE36B09' } };
@@ -318,7 +338,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
   // Data rows starting at row 5
   let serialNo = 1;
-  for (const [, entry] of pondMap.entries()) {
+  for (const entry of cycleEntries) {
     const r = entry.rep;
     const finalHarvest = entry.finalHarvest;
     const excelRowIdx = 4 + serialNo;
@@ -346,10 +366,11 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
       r.water_source || r.water_type || '',
       r.pond_salinity ?? '',
       r.tank_number || r.pond_name || '',
+      `Cycle ${entry.cycleNo}`,
       areaAcres || '',
       stockingDate || '',
       seedStocked || '',
-      { formula: `IFERROR(M${excelRowIdx}/(4000*K${excelRowIdx}),0)`, result: densityVal },
+      { formula: `IFERROR(N${excelRowIdx}/(4000*L${excelRowIdx}),0)`, result: densityVal },
     ];
 
     // Partial harvest cells (n groups)
@@ -400,7 +421,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
       rowValues.push(
         pDate || '',
-        { formula: `IF(OR(${dCol}${excelRowIdx}="",L${excelRowIdx}=""),0,IFERROR((${dCol}${excelRowIdx}-L${excelRowIdx}),0))`, result: pDocVal },
+        { formula: `IF(OR(${dCol}${excelRowIdx}="",M${excelRowIdx}=""),0,IFERROR((${dCol}${excelRowIdx}-M${excelRowIdx}),0))`, result: pDocVal },
         pCount || 0,
         pQty || 0,
         { formula: `IFERROR((${cCol}${excelRowIdx}*${qCol}${excelRowIdx}),0)`, result: pSeedVal }
@@ -425,7 +446,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
 
     rowValues.push(
       finalDate || '',
-      { formula: `IF(OR(${fDateCol}${excelRowIdx}="",L${excelRowIdx}=""),0,IFERROR((${fDateCol}${excelRowIdx}-L${excelRowIdx}),0))`, result: finalDocVal },
+      { formula: `IF(OR(${fDateCol}${excelRowIdx}="",M${excelRowIdx}=""),0,IFERROR((${fDateCol}${excelRowIdx}-M${excelRowIdx}),0))`, result: finalDocVal },
       finalCount || 0,
       finalQty || 0,
       { formula: `IFERROR((${fQtyCol}${excelRowIdx}*${fCountCol}${excelRowIdx}),0)`, result: finalSeedVal }
@@ -508,7 +529,7 @@ const buildHarvestDataWorksheet = async (wb, baseWhere, replacements) => {
   }
 
   // Column widths
-  const baseWidths = [8, 18, 26, 14, 15, 15, 14, 16, 10, 10, 14, 14, 16, 16];
+  const baseWidths = [8, 18, 26, 14, 15, 15, 14, 16, 10, 10, 12, 14, 14, 16, 16];
   const groupWidths = [15, 14, 14, 16, 15];
   const widths = [...baseWidths];
   for (let i = 0; i < maxPartials; i += 1) widths.push(...groupWidths);
